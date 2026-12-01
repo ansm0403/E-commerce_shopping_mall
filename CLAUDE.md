@@ -33,6 +33,7 @@ App Router 라우트 그룹 `(auth)` · `(main)`(상점·구매·`/my/*`) · `(s
 - 관리자 AI 어시스턴트(tool use 6종·SSE·멀티턴·eval 루프, 다음 = Phase 6b) → `docs/roadmap/ex-ai-assistant.md` · 채팅 화면 UX(도구 진행 표시·마크다운·명시적 중지·401 갱신·스크린리더, 전/후 측정) → `04-ai-chat-ux.md`
 - 관리자 AI 의미 검색(리뷰·공개 문의, pgvector·Gemini 임베딩 — 운영 반영: 리뷰·문의 검색 켜짐) → `docs/roadmap/ex-ai-vector-search.md`(+phase1~4, `-portfolio-ready`, `-deploy`)
 - RN 운영 앱 Ops Companion: Phase 0~8 운영 배포 + 외부 공개(preview APK·데모 계정·EAS Update·웹 체험판) → `ops-companion/README.md`, `docs/learning/ops-companion/`, 설계 `docs/roadmap/ops-companion-design.md` §9
+- MCP 서버(어시스턴트 도구 6개, `/v1/admin/mcp`) + **MCP OAuth 2.1**(우리 백엔드 = 인가 서버, Next 동의 화면 `/oauth/consent`, Claude Code 는 CIMD — 운영 켬) + 웹 refresh 재사용 감지 복구 → `docs/roadmap/ex-mcp-practice.md`, `ex-mcp-oauth.md`, 학습 `docs/learning/oauth/`
 
 **stub / 미완**
 - 관리자 `categories`
@@ -59,6 +60,7 @@ App Router 라우트 그룹 `(auth)` · `(main)`(상점·구매·`/my/*`) · `(s
 - LLM(`intrastructure/ai/` 의 `LLM_CLIENT`) 사용처: `admin/assistant/`(도구 `assistant-tools.ts`, 디스패처 `assistant.service.ts executeTool`) · `ops/ops-analysis.service.ts` · `product/product-summary.service.ts`(리뷰 요약이 review 가 아니라 product 에).
 - 의미 검색: `backend/src/search/` — 원본 저장 트랜잭션에서 `SearchIndexRecorder`(review/inquiry/demo/seed 가 호출) → 워커 `ReviewIndexScheduler`(이름과 달리 리뷰·문의 큐를 번갈아 처리) → `*-index.processor`/`*-index.store` → 조회 `semantic-search.service.ts`. 플래그 `AI_SEARCH_{REVIEWS,INQUIRIES,REVIEW_INDEX,INQUIRY_INDEX,WORKER}_ENABLED`. 평가 DB 는 별도 `docker-compose.search.yaml`(15433, `search:db:up`) · 평가 스크립트 `backend/eval/search/`.
 - 프론트 브라우저 E2E: `frontend-e2e/`(Playwright — **Nx 프로젝트 아님**, 루트 `yarn e2e:frontend`, CI `frontend-e2e` job). 데이터 준비는 `backend-e2e/src/support/*` 를 그대로 import(`e2e-fe-checkout-` 접두, teardown 청소). 전제 = 백엔드 4000 + 운영 빌드(`NEXT_PUBLIC_API_URL=/api`, PowerShell 로 빌드) + 백엔드 `CORS_ORIGINS` 에 3100. PortOne 결제창은 열지 않는다. 상세 `docs/roadmap/ex-frontend-e2e.md`.
+- MCP·OAuth: 서버 `admin/assistant/mcp/`(컨트롤러 가드 = `oauth/mcp-auth.guard.ts` — `MCP_OAUTH_ENABLED` 면 OAuth 토큰만, 아니면 웹 토큰) · 인가 서버 `backend/src/oauth/`(`mcp-oauth.provider.ts` 저장·발급, `oauth-clients.store.ts` DCR 루프백 + CIMD 허용 목록, `oauth-consent.controller.ts` 동의 API, `oauth-router.ts` = SDK 라우터를 `main.ts` 에서 **enableCors 앞에** mount — `/authorize`·`/token`·메타데이터는 `/v1` 밖) · 동의 화면 `frontend/src/app/(auth)/oauth/consent/` · 비밀번호 변경 → MCP refresh 폐기는 이벤트 `oauth/oauth.events.ts` · e2e `backend-e2e/src/security/{mcp-oauth,oauth-consent,refresh-reuse}`.
 - 업로드: `product.controller.ts`(multer) → `main.ts` `express.static('/uploads')`(v1 밖) → `next.config.js` rewrites. Sentry 초기화: `backend/src/instrument.ts` · `frontend/src/instrumentation(-client).ts` + `sentry.*.config.ts` · `ops-companion/src/lib/sentry.ts`.
 
 ## 9. 전역 함정 (영역별 함정은 하위 CLAUDE.md)
@@ -67,6 +69,7 @@ App Router 라우트 그룹 `(auth)` · `(main)`(상점·구매·`/my/*`) · `(s
 - 병렬 Bash 는 cwd 를 공유한다 — 한쪽의 `cd` 때문에 `yarn add` 가 엉뚱한 `package.json` 에 들어간다. `yarn add` 는 손대지 않은 워크스페이스 `package.json` 의 서식도 다시 쓴다(내용 변화 없으면 `git checkout`).
 - 브라우저는 same-origin 이어도 **POST·PATCH 에는 `Origin` 을 붙이고**(GET 은 안 붙임) Next rewrites 가 그대로 넘긴다 — 백엔드 `CORS_ORIGINS` 에 그 사이트가 없으면 GET 은 되는데 **쓰기만 500**(`Not allowed by CORS`). 로컬 3100 운영 빌드로 화면을 확인할 때 걸린다.
 - `yarn nx serve backend` 는 cwd 가 backend 라 **`backend/.env`** 를 읽는다(루트 `.env` 가 아니다). backend/.env 의 `AI_SEARCH_*_ENABLED=true` 를 검색 테이블이 없는 DB(루트 `.env` 의 로컬 postgres:18-alpine)와 함께 쓰면 **문의 작성이 500** → 로컬 e2e 전에 플래그를 `false` 로 export.
+- 같은 로컬 개발 DB(15432, pgvector 없음)는 SearchFoundation 이 적용되지 않아 그 뒤 마이그레이션(`McpOAuth`)도 순서상 못 들어간다 → **비밀번호 변경이 500**(플래그와 무관하게 `oauth_refresh_tokens` 를 갱신한다). OAuth·비밀번호 경로를 로컬에서 볼 때는 pgvector 컨테이너(`pgvector/pgvector:pg18`, 15434)에 `migrate.js` 후 그 DB 로 띄운다(`backend_e2e_harness` 방식). 운영 배포도 같은 이유로 **마이그레이션 먼저**.
 - Vercel 프록시(rewrites)는 **브라우저의 연결 끊김을 백엔드로 전달하지 않는다**(nginx 에는 정상 완료로 찍힌다) — 스트림을 서버에서 멈추려면 `res.on('close')` 가 아니라 명시적 요청으로(`POST /admin/assistant/stream/cancel`). 로컬에서는 전파돼서 운영에서만 드러난다.
 - 머지 직후 2~3분은 Vercel 운영이 옛 버전이다 — 운영 확인은 배포 완료(GitHub Deployments `success`) 뒤 강력 새로고침으로.
 - **프론트는 머지 즉시 운영에 나가지만 백엔드는 수동 배포다** — 백엔드 변경이 딸린 PR 은 순서를 정하고 머지한다(새 API 를 쓰는 프론트면 백엔드 먼저). 이미 머지된 브랜치에 푸시한 커밋은 PR 에 들어가지 않는다.

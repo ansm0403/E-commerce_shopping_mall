@@ -1,6 +1,6 @@
 # MCP OAuth 2.1 — Claude Code 를 비밀번호 없이 브라우저 로그인으로 연결한다 (인증 학습 트랙)
 
-작성일: 2026-12-01. **상태: 0~4단계 로컬 완료(미배포) — 다음 5단계(배포·연결).** 선행 문서 `ex-mcp-practice.md`(MCP 서버 1단계·운영 배포 `7f4ad87`).
+작성일: 2026-12-01. **상태: 완료 — 운영 켬(2026-12-02, main `26e5372`, PR #88).** Claude Code 가 운영에 OAuth(CIMD)로 연결돼 있고 PC 의 관리자 비밀번호 환경변수는 지웠다(§9 5단계). 선행 문서 `ex-mcp-practice.md`(MCP 서버 1단계·운영 배포 `7f4ad87`).
 표준 대조(2026-12-01 검토): 인가 코드 + PKCE S256 · redirect 정확 일치(루프백 포트 예외, RFC 8252) · 보호 리소스 메타데이터(RFC 9728) · 인가 서버 메타데이터(RFC 8414) · 동적 등록(RFC 7591) · audience 결속(RFC 8707) · refresh 회전(OAuth 2.1) · 폐기(RFC 7009) · JWT 액세스 토큰 형식(RFC 9068) · 보안 모범 사례(RFC 9700: 코드 재사용 시 토큰 폐기, refresh 절대 수명)를 따른다. **현업과 다른 점**: 현업은 인가 서버를 손으로 짜지 않고 IdP·검증된 라이브러리를 쓴다 — 이 트랙은 학습이 목적이라 직접 구현하되, 규격 검증은 SDK 핸들러에 맡기고 우리 코드는 거절 시나리오 e2e 로 고정한다.
 
 ## 0. 목표
@@ -147,14 +147,14 @@ SDK 가 주는 것: `mcpAuthRouter`(①의 메타데이터 2개 + `/authorize`·
 
 ## 6. 측정 항목 (전/후)
 
-| 항목 | 전 | 후 |
-|---|---|---|
-| PC 에 저장된 관리자 비밀번호 | 1(평문 환경변수) | 0 |
-| MCP 에 쓰는 토큰으로 부를 수 있는 웹 관리자 API | 관리자 전용 라우트 35개 전부(MCP 3개 제외, `list-api-surface.mjs` 2026-12-01) | 0 |
-| 연결 가능한 MCP 클라이언트(실측) | Claude Code 1 | Claude Code + MCP Inspector 2 |
-| 연결 절차 | 4단계(저장소·환경변수·등록·재시작) | 2단계(등록·브라우저 로그인) |
-| refresh 재사용 시 대응(웹) | 감지 분기 미실행 | 가족(전 세션) 폐기 + 감사 로그 |
-| OAuth 거절 시나리오 e2e | — | §5 4단계 목록 전부 |
+| 항목 | 전 | 목표 | 후(실측, 2026-12-02) |
+|---|---|---|---|
+| PC 에 저장된 관리자 비밀번호 | 1(평문 환경변수) | 0 | **0** — `SHOP_MCP_EMAIL/PASSWORD` 사용자 환경변수 삭제 → VS Code 재시작 뒤에도 `shop` 질문 정상 |
+| MCP 에 쓰는 토큰으로 부를 수 있는 웹 관리자 API | 관리자 전용 라우트 35개 전부(MCP 3개 제외, `list-api-surface.mjs` 2026-12-01) | 0 | **0** — MCP access 는 전용 키라 웹 가드에서 서명부터 무효(구조). e2e 는 표본 4개(`/admin/dashboard/kpi`·`/admin/audit-logs`·`/auth/me`·`/admin/assistant/chat`) 401 로 고정 |
+| 연결 가능한 MCP 클라이언트(실측) | Claude Code 1 | Claude Code + MCP Inspector 2 | **2** — Claude Code(운영·로컬) + MCP 공식 SDK 클라이언트(로컬, 1단계). **Inspector 는 미확인**(npx 실행이 세션 권한에서 거부) |
+| 연결 절차 | 4단계(저장소·환경변수·등록·재시작) | 2단계(등록·브라우저 로그인) | **2단계** — `claude mcp add --transport http shop …` → `/mcp` Authenticate(브라우저 로그인·허용) |
+| refresh 재사용 시 대응(웹) | 감지 분기 미실행 | 가족(전 세션) 폐기 + 감사 로그 | **전 세션 폐기 + 감사 로그**(유예 10초) — `security/refresh-reuse` 9건, 다중 탭 오탐 0 |
+| OAuth 거절 시나리오 e2e | — | §5 4단계 목록 전부 | **목록 전부 + HTTP 엣지** — `security/mcp-oauth` 25 · `security/oauth-consent` 6, CI security-e2e 에서 OAuth 켠 채로 |
 
 ## 7. 하지 않는 것
 
@@ -184,5 +184,5 @@ SDK 가 주는 것: `mcpAuthRouter`(①의 메타데이터 2개 + `/authorize`·
 | 2 저장소·토큰 | 2026-12-01 | 로컬 완료(미배포·미mount). 새 모듈 `backend/src/oauth/` — 표 2개(손으로 쓴 마이그레이션) · provider(대기 요청·코드 1회 소비·access JWT `at+jwt`·refresh 가족 회전·절대 수명·역할 재확인·/revoke) · CIMD 허용 목록 · D11 이벤트. **통합 테스트 41건(진짜 Postgres+Redis)** · **변이 20/20**(처음 10/11 — 동시 갱신 테스트가 풀이 비어 줄을 섰다, 풀을 데워 해결 · 이후 엣지 보강 11건·변이 9개: 개별 만료·resource 불일치·교환 전 역할 하향·데모 전환·CIMD 크기·만료 캐시·남의 access 폐기·빈 redirect·resource 생략) · 단위 205건 · 빈 pgvector DB 에 마이그레이션 11건 적용 + 엔티티 스키마와 차이 0 · 그 DB 로 backend-e2e 115/115 · 실서버에서 비밀번호 변경 → OAuth refresh 폐기 확인 | 노트 `docs/learning/oauth/02-storage-and-tokens.md`. 계획에 없던 결정: MCP refresh 도 유예 10초 · 다른 클라이언트의 refresh → 가족 폐기 · D11 은 await 하는 이벤트. **배포 순서 변경: 마이그레이션 먼저**(§5 5단계) — 표 없이 새 코드가 뜨면 비밀번호 변경 500. 로컬 개발 DB 는 SearchFoundation 미적용이라 이 브랜치로 띄우면 같은 500 |
 | 3 동의 화면·API | 2026-12-01 | 로컬 완료(미배포). SDK 라우터 mount(플래그 `MCP_OAUTH_ENABLED`, 전역 CORS 앞) · 동의 API `GET /v1/oauth/requests/:id`·`POST …/decision` · Next `/oauth/consent`(확인된 출처 vs 자칭 이름 · 이동 직전 루프백 재확인) · §8 후보 2개 해결(로그인 뒤 이동 경로 탭·개행 · BFF 로그인 CSRF). **브라우저로 끝까지 16/16**(axe 위반 0) · 동의 API 경계 e2e 6건(CI, 플래그 없이) · 플래그 켠 서버로 backend-e2e 121/121 · 프론트 292건·eslint 에러 0 | 노트 `docs/learning/oauth/03-consent.md`. D9 다듬음: 조회=로그인 · 허용=관리자·비데모 · 거절=누구나. **커밋 전 결함 2건**: 문자열 "false" 가 전역 enableImplicitConversion 으로 **허용** 처리(DTO @Transform 로 원래 값 검사) · 동의의 감사 IP unknown(컨트롤러가 요청 문맥 실음). §8 후보 추가: 본문 boolean 13곳 같은 변환 |
 | 4 MCP 전환·보안 경계 | 2026-12-01 | 로컬 완료(미배포). `McpAuthGuard`(플래그 켜짐=OAuth 토큰만·DB 역할 재확인·401/403 + WWW-Authenticate, 꺼짐=웹 토큰) · e2e `security/mcp-oauth` 25건(전체 흐름 + 비루프백·PKCE·남의 code·code 재사용·refresh 재사용·웹 토큰→MCP 401·MCP 토큰→웹 401·aud/typ/만료/iss/scope 변조·비번 변경·관리자 박탈 즉시·배치/GET) · 역할 경계는 서버 상태로 MCP 기대값(401/403) · CI security-e2e 에 OAuth 켬. CI 조건 재현: backend-e2e 17 스위트 146/146 · 꺼진 서버 보안 88/88(인가 서버 엔드포인트 404) · 가드 변이 4/4 · **엣지 보강 10건**(authorize 리다이렉트 전/후 오류·루프백 포트·/token·/register 형식·alg=none·서명 변조·access 폐기·옛 access 만료까지 유효(의도)·데모 전환) | 노트 `docs/learning/oauth/04-resource-server.md`. **푸시 전 발견**: MCP @Throttle 30/분이 전역 THROTTLE_LIMIT 보다 우선 → CI security-e2e 429 였을 것 → `MCP_THROTTLE_LIMIT`(기본 30) · SDK 제한 배수 `MCP_OAUTH_RATE_LIMIT_SCALE`. **실제 구현으로 Claude Code 로컬 연결(2026-12-01 22:48~23:10)**: CIMD(client_id=claude.ai 문서, /register 없음) → 로그인 → 동의 허용 → 같은 초 토큰 교환 → 도구 호출 → access 만료 7분 뒤 질문에 refresh 회전만으로 응답(브라우저 없음) · 감사 로그에 허용=브라우저 UA, 교환·갱신=Claude Code UA · 가족 2행(사용 1, 폐기 0) — §0 시연 기준을 로컬에서 충족. 운영 이미지 A/B 는 5단계로 이동. **SDK 규격 미준수**: 형식 오류(PKCE 누락·plain·response_type=token)의 오류 리다이렉트에 state 가 빠짐(code 는 안 나감) — 고치지 않고 테스트에 고정(노트 04 §7) |
-| 5 배포·연결 | | | |
-| 6 문서·학습 | | | |
+| 5 배포·연결 | 2026-12-02 | **운영 켬·연결 성공**. 이미지 `26e5372`(digest `30a3ed70…`) A/B: 새 이미지의 migrate 11건 · A 옛 `7f4ad87` 134/146(새 스펙 11 + D-13) · **B1 새·off 145/146 · B2 새·on 145/146 · B3 비밀키 같음/없음 → 즉시 부팅 실패**(D-13 = A/B 에 PortOne 웹훅 키가 없어 운영 모드 503, 무관). EC2: `.env` 백업 → 이미지 두 줄 교체 → **마이그레이션 먼저**(McpOAuth 1건) → off 교체(00:18 KST, health `26e5372`, OAuth 엔드포인트 404, headersHelper `shop-prod` 10월 10건 정상) → OAuth env 3줄(비밀키는 서버에서 `openssl rand -hex 32`, 화면 미출력) → 켬(00:22, 메타데이터·401 헤더·CIMD /authorize 302·/token CORS 확인) → 사용자가 `shop-prod` 제거 · `shop` 등록 · Authenticate → 00:28:34 동의(브라우저)·토큰 교환(Claude Code) 같은 초, CIMD(`/register` 없음) → 00:28:52 `get_order_stats`(10월 10건) → **00:45:24 access 만료 뒤 refresh 로 `get_sales_summary`(341,600원), 브라우저 없음** · 가족 2행(사용 1, 폐기 0) | §0 시연 기준 운영 충족(Inspector 제외). 허용 감사 로그의 IP 는 Vercel 프록시 주소(4b 과제). 운영 감사 로그 조회는 SQL 을 stdin 으로 넘긴다(인라인 따옴표가 깨진다). 롤백 = `MCP_OAUTH_ENABLED` 줄 삭제 + up -d + nginx reload + headersHelper 재등록 |
+| 6 문서·학습 | 2026-12-02 | 학습 노트 묶음 `docs/learning/oauth/README.md` · `ex-security-api-boundary.md`(§6 분모 97·라우트 112 · §8 재사용 감지 ✅ · 브라우저 경계 2/3 ✅ · 새 후보 본문 boolean 암묵 변환 · §9 MCP 행 OAuth) · `ex-mcp-practice.md`(상태·D5·§7·§9 운영·OAuth 전환) · `CLAUDE.md`(§5·§8·§9) · `backend/CLAUDE.md`(인증·전역 함정) | docs/etc(포트폴리오 문서) 숫자 갱신은 사용자 결정 — 이 트랙에서 손대지 않았다 |
