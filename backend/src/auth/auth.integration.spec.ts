@@ -38,10 +38,6 @@ const mockRedisService = {
   getEmailVerificationUserId: jest.fn(),
   setEmailVerificationCooldown: jest.fn().mockResolvedValue(undefined),
   getEmailVerificationCooldown: jest.fn().mockResolvedValue(0),
-  storeRefreshToken: jest.fn().mockResolvedValue(undefined),
-  isRefreshTokenValid: jest.fn().mockResolvedValue(true),
-  revokeRefreshToken: jest.fn().mockResolvedValue(undefined),
-  revokeAllUserRefreshTokens: jest.fn().mockResolvedValue(undefined),
   addToBlacklist: jest.fn().mockResolvedValue(undefined),
   isBlacklisted: jest.fn().mockResolvedValue(false),
 };

@@ -64,41 +64,10 @@ export class RedisService {
     return value ? Number(value) : null;
   }
 
-  // ===== Refresh Token 저장 (빠른 검증용) =====
-  async storeRefreshToken(
-    userId: number,
-    tokenId: string,
-    expiresIn: number,
-  ): Promise<void> {
-    const key = `refresh:${userId}:${tokenId}`;
-    await this.redis.setex(key, expiresIn, '1');
-  }
-
-  async isRefreshTokenValid(userId: number, tokenId: string): Promise<boolean> {
-    const key = `refresh:${userId}:${tokenId}`;
-    const result = await this.redis.get(key);
-    return result === '1';
-  }
-
-  async revokeRefreshToken(userId: number, tokenId: string): Promise<void> {
-    const key = `refresh:${userId}:${tokenId}`;
-    await this.redis.del(key);
-  }
-
-  async revokeAllUserRefreshTokens(userId: number): Promise<void> {
-    const pattern = `refresh:${userId}:*`;
-    const keys = await this.redis.keys(pattern);
-
-    if (keys.length > 0) {
-      await this.redis.del(...keys);
-    }
-  }
-
-  // ===== 사용자 세션 관리 =====
-  async getUserActiveSessions(userId: number): Promise<string[]> {
-    const pattern = `refresh:${userId}:*`;
-    return await this.redis.keys(pattern);
-  }
+  // Refresh Token 은 Redis 에 두지 않는다 — DB(refresh_tokens)가 유일한 장부다.
+  // 예전엔 `refresh:<userId>:<tokenId>` 를 "빠른 검증용"으로 같이 적었는데, 회전 때 두 곳을 함께 지워서
+  // DB 의 재사용 감지 분기가 실행될 수 없었다(docs/learning/oauth/00-refresh-reuse-detection.md).
+  // 운영 Redis 에 남은 옛 키는 TTL(7일)로 사라진다.
 
   // ===== 이메일 인증 토큰 =====
   async storeEmailVerificationToken(
