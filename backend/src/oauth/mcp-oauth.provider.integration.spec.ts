@@ -11,7 +11,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
 import { JwtModule, JwtService } from '@nestjs/jwt';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 import Redis from 'ioredis';
 import { createHash } from 'node:crypto';
 import type { Response } from 'express';
@@ -394,6 +394,93 @@ describe('McpOAuthProvider (진짜 Postgres + Redis)', () => {
       (store as unknown as { cimdCache: Map<string, unknown> }).cimdCache.clear();
       mockFetch(doc(override));
       expect(await store.getClient(CLAUDE_CODE_CIMD_URL)).toBeUndefined();
+    });
+
+    it('문서가 16KB 를 넘으면 거절(큰 응답으로 서버를 붙잡아 두지 못하게)', async () => {
+      (store as unknown as { cimdCache: Map<string, unknown> }).cimdCache.clear();
+      mockFetch(doc({ padding: 'x'.repeat(17 * 1024) }));
+      expect(await store.getClient(CLAUDE_CODE_CIMD_URL)).toBeUndefined();
+    });
+
+    it('가져오기 실패: 만료된 캐시가 있으면 그것을 쓰고(claude.ai 장애에도 로그인 유지), 없으면 거절', async () => {
+      const cache = (store as unknown as { cimdCache: Map<string, { expires: number; client: unknown }> }).cimdCache;
+      cache.clear();
+      jest.spyOn(global, 'fetch').mockRejectedValue(new Error('ECONNRESET'));
+      expect(await store.getClient(CLAUDE_CODE_CIMD_URL)).toBeUndefined();
+
+      cache.set(CLAUDE_CODE_CIMD_URL, { expires: Date.now() - 1, client: doc() });
+      expect(await store.getClient(CLAUDE_CODE_CIMD_URL)).toMatchObject({ client_id: CLAUDE_CODE_CIMD_URL });
+    });
+  });
+
+  // ─── 엣지(2단계 뒤 보강) — 분기는 있는데 테스트가 없던 곳 ───
+  describe('엣지', () => {
+    it('DCR: redirect_uris 가 비어 있으면 거절', async () => {
+      await expect(store.registerClient({ client_id: `client-${++seq}`, redirect_uris: [], token_endpoint_auth_method: 'none' } as unknown as OAuthClientInformationFull)).rejects.toBeInstanceOf(InvalidClientMetadataError);
+    });
+
+    it('resource·redirect_uri 생략(OAuth 2.1 허용): authorize 는 우리 MCP 로 보고, 교환은 redirect_uri 없이도 된다', async () => {
+      const [client, user] = [await registerClient(), await createUser()];
+      let location = '';
+      await provider.authorize(client, { redirectUri: REDIRECT, codeChallenge: 'c' }, { redirect: (_s: number, u: string) => { location = u; } } as unknown as Response);
+      const requestId = new URL(location).searchParams.get('request') as string;
+      expect(await provider.getPendingAuthorization(requestId)).toMatchObject({ resource: RESOURCE });
+      const code = new URL((await provider.approveAuthorization(requestId, user.id)) as string).searchParams.get('code') as string;
+      const t = await provider.exchangeAuthorizationCode(client, code);
+      expect((await provider.verifyAccessToken(t.access_token)).resource?.href).toBe(RESOURCE);
+    });
+
+    it('resource 불일치: 코드 교환 때 다른 resource → 거절(audience 결속)', async () => {
+      const [client, user] = [await registerClient(), await createUser()];
+      const code = await authorizeAndApprove(client, user);
+      await expect(provider.exchangeAuthorizationCode(client, code, undefined, REDIRECT, new URL('https://api.example.test/v1/other'))).rejects.toBeInstanceOf(InvalidTargetError);
+    });
+
+    it('resource 불일치: 갱신 때 다른 resource → 거절, 같은 resource 는 통과', async () => {
+      const [client, user] = [await registerClient(), await createUser()];
+      const t = await grant(client, user);
+      await expect(provider.exchangeRefreshToken(client, t.refresh_token as string, undefined, new URL('https://api.example.test/v1/other'))).rejects.toBeInstanceOf(InvalidTargetError);
+      await expect(provider.exchangeRefreshToken(client, t.refresh_token as string, undefined, new URL(RESOURCE))).resolves.toHaveProperty('access_token');
+    });
+
+    it('refresh 개별 만료(30일) — 가족은 살아 있어도 그 토큰은 거절, 가족 폐기는 없다', async () => {
+      const [client, user] = [await registerClient(), await createUser()];
+      const t = await grant(client, user);
+      await dataSource.query(`UPDATE oauth_refresh_tokens SET "expiresAt" = now() - interval '1 second'`);
+      await expect(provider.exchangeRefreshToken(client, t.refresh_token as string)).rejects.toBeInstanceOf(InvalidGrantError);
+      expect(reasons()).toEqual([]);
+      expect(await tokens.count({ where: { userId: user.id, revokedAt: IsNull() } })).toBe(1);
+    });
+
+    it('동의 뒤 교환 전에 관리자에서 내려가면 교환 거절', async () => {
+      const [client, user] = [await registerClient(), await createUser()];
+      const code = await authorizeAndApprove(client, user);
+      user.roles = [await roles.findOneByOrFail({ name: Role.BUYER })];
+      await users.save(user);
+      await expect(provider.exchangeAuthorizationCode(client, code, undefined, REDIRECT)).rejects.toBeInstanceOf(InvalidGrantError);
+    });
+
+    it('발급 뒤 데모 계정이 되면 갱신 거절 + 가족 폐기(D12)', async () => {
+      const [client, user] = [await registerClient(), await createUser()];
+      const t = await grant(client, user);
+      await users.update(user.id, { isDemo: true });
+      await expect(provider.exchangeRefreshToken(client, t.refresh_token as string)).rejects.toBeInstanceOf(InvalidGrantError);
+      expect(reasons()).toContain('not_admin');
+    });
+
+    it('만료된 access → 거절', async () => {
+      const expired = jwt.sign(
+        { client_id: 'c', scope: 'mcp:read', roles: ['admin'], jti: 'j', exp: Math.floor(Date.now() / 1000) - 10 },
+        { secret: SECRET, algorithm: 'HS256', issuer: ISSUER, audience: RESOURCE, subject: '1', header: { alg: 'HS256', typ: 'at+jwt' } },
+      );
+      await expect(provider.verifyAccessToken(expired)).rejects.toBeInstanceOf(InvalidTokenError);
+    });
+
+    it('/revoke: 남의 access 는 무시한다(그대로 유효)', async () => {
+      const [a, b, user] = [await registerClient(), await registerClient(), await createUser()];
+      const t = await grant(a, user);
+      await provider.revokeToken(b, { token: t.access_token, token_type_hint: 'access_token' });
+      await expect(provider.verifyAccessToken(t.access_token)).resolves.toMatchObject({ clientId: a.client_id });
     });
   });
 });
