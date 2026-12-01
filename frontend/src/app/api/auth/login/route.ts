@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
 import { parseRefreshToken, isPersistentCookie } from '../_lib/cookie';
+import { isCrossSiteRequest } from '../_lib/same-origin';
 
 // 서버사이드 전용 환경변수 — next.config.js rewrites()와 동일한 타깃
 const BACKEND = process.env.API_PROXY_TARGET || 'http://localhost:4000/v1';
 
 export async function POST(req: Request) {
+  // 로그인 CSRF — 다른 사이트에서 보낸 로그인은 백엔드까지 보내지 않는다(_lib/same-origin.ts)
+  if (isCrossSiteRequest(req.headers)) {
+    return NextResponse.json({ message: '허용되지 않은 요청입니다.' }, { status: 403 });
+  }
   const body = await req.json();
 
   const upstream = await fetch(`${BACKEND}/auth/login`, {
