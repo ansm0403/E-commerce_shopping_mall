@@ -110,6 +110,11 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   CRON_ORDER_EXPIRED: '주문 만료(크론)',
   CRON_SHIPMENT_AUTO_DELIVERED: '자동 배송완료(크론)',
   CRON_ORDER_AUTO_COMPLETED: '자동 구매확정(크론)',
+  OAUTH_CLIENT_REGISTERED: 'MCP 클라이언트 등록',
+  OAUTH_CODE_ISSUED: 'MCP 연결 허용',
+  OAUTH_TOKEN_ISSUED: 'MCP 토큰 발급',
+  OAUTH_TOKEN_REFRESH: 'MCP 토큰 갱신',
+  OAUTH_TOKEN_REVOKED: 'MCP 토큰 폐기',
 };
 
 /** 셀렉트 옵션용 전체 action 목록 */

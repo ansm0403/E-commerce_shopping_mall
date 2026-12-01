@@ -14,6 +14,7 @@ import { AssistantConversationEntity } from './entity/conversation.entity';
 import { AssistantMessageEntity } from './entity/message.entity';
 import { SearchModule } from '../../search/search.module';
 import { McpController } from './mcp/mcp.controller';
+import { OAuthModule } from '../../oauth/oauth.module';
 
 /**
  * 관리자 AI 어시스턴트 모듈.
@@ -34,6 +35,7 @@ import { McpController } from './mcp/mcp.controller';
       AssistantMessageEntity,
     ]),
     AuthModule,
+    OAuthModule, // McpAuthGuard 가 MCP OAuth 토큰 검증에 쓴다(MCP_OAUTH_ENABLED)
     AdminModule,
     AuditModule,
     ProductModule,

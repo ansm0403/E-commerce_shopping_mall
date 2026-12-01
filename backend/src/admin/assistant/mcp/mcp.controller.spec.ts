@@ -21,7 +21,7 @@ jest.mock('@modelcontextprotocol/sdk/server/streamableHttp.js', () => ({
 jest.mock('./shop-mcp-server', () => ({ createShopMcpServer: (...args: unknown[]) => createShopMcpServer(...(args as [])) }));
 // 엔티티 순환 import 가 @swc/jest 에서 TDZ 로 죽는 것을 피한다(shop-mcp-server.spec 과 같은 이유) — 데코레이터용 클래스만 있으면 된다.
 jest.mock('../assistant.service', () => ({ AssistantService: class {} }));
-jest.mock('../../../auth/guards/jwt-auth.guard', () => ({ JwtAuthGuard: class {} }));
+jest.mock('../../../oauth/mcp-auth.guard', () => ({ McpAuthGuard: class {} }));
 jest.mock('../../../auth/guards/roles.guard', () => ({ RolesGuard: class {} }));
 jest.mock('../../../user/entity/role.entity', () => ({ Role: { ADMIN: 'admin' } }));
 

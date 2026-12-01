@@ -18,6 +18,8 @@ import { RoleEntity, Role } from '../user/entity/role.entity';
 import { RedisService } from '../intrastructure/redis/redis.service';
 import { AuditService } from '../audit/audit.service';
 import { EmailService } from '../intrastructure/emailVerify/email.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { SESSIONS_REVOKED_EVENT } from '../oauth/oauth.events';
 
 jest.mock('bcrypt', () => ({
   hash: jest.fn().mockResolvedValue('hashed-password'),
@@ -45,10 +47,6 @@ const createMockRedisService = () => ({
   getEmailVerificationUserId: jest.fn(),
   setEmailVerificationCooldown: jest.fn(),
   getEmailVerificationCooldown: jest.fn(),
-  storeRefreshToken: jest.fn(),
-  isRefreshTokenValid: jest.fn(),
-  revokeRefreshToken: jest.fn(),
-  revokeAllUserRefreshTokens: jest.fn(),
   addToBlacklist: jest.fn(),
   isBlacklisted: jest.fn(),
   setSessionsRevokedAt: jest.fn(),
@@ -81,6 +79,7 @@ describe('AuthService', () => {
   let redisService: ReturnType<typeof createMockRedisService>;
   let auditService: { log: jest.Mock };
   let emailService: { sendVerificationEmail: jest.Mock };
+  let events: { emitAsync: jest.Mock };
 
   beforeEach(async () => {
     usersRepository = createMockRepository();
@@ -92,6 +91,7 @@ describe('AuthService', () => {
     redisService.checkRateLimit.mockResolvedValue(true);
     auditService = { log: jest.fn().mockResolvedValue(undefined) };
     emailService = { sendVerificationEmail: jest.fn().mockResolvedValue({ success: true }) };
+    events = { emitAsync: jest.fn().mockResolvedValue([]) };
 
     jwtService = {
       sign: jest.fn().mockReturnValue('mock-jwt-token'),
@@ -122,6 +122,7 @@ describe('AuthService', () => {
         { provide: RedisService, useValue: redisService },
         { provide: AuditService, useValue: auditService },
         { provide: EmailService, useValue: emailService },
+        { provide: EventEmitter2, useValue: events },
       ],
     }).compile();
 
@@ -131,7 +132,6 @@ describe('AuthService', () => {
   // generateTokens 가 필요한 테스트에서 공통 설정
   const setupTokenMocks = () => {
     refreshTokenRepository.save.mockResolvedValue({});
-    redisService.storeRefreshToken.mockResolvedValue(undefined);
   };
 
   // ─── register ────────────────────────────────────────────
@@ -333,8 +333,8 @@ describe('AuthService', () => {
     it('preserves the visit through refresh token rotation', async () => {
       const demoSessionId = '894b0e52-98cc-4dc1-8d60-a876243a47f5';
       jwtService.verify.mockReturnValue({ sub: 1, email: mockUser.email, type: 'refresh', tokenId: 'test-token-uuid', demoSessionId });
-      redisService.isRefreshTokenValid.mockResolvedValue(true);
       refreshTokenRepository.findOne.mockResolvedValue({ id: 'test-token-uuid', userId: 1, tokenHash: 'mock-hash', isRevoked: false, isPersistent: false });
+      refreshTokenRepository.update.mockResolvedValue({ affected: 1 });
       jest.spyOn(service as any, 'hashToken').mockReturnValue('mock-hash');
       await service.refresh('some-refresh-token', mockContext);
       expect(jwtService.sign.mock.calls.map(([payload]) => payload.demoSessionId)).toEqual([demoSessionId, demoSessionId]);
@@ -380,31 +380,35 @@ describe('AuthService', () => {
       tokenId: 'test-token-uuid',
     };
 
+    // DB 행 하나가 유일한 장부다 — 분기는 이 행의 상태(폐기 여부 · 회전 여부 · 회전 시각)로만 갈린다.
+    // (예전 테스트는 "Redis 에선 유효, DB 에선 폐기"라는 운영에서 생길 수 없는 상태를 가정해, 죽은 분기를 통과시켰다.)
+    const liveRow = { id: 'test-token-uuid', userId: 1, tokenHash: 'mock-hash', isRevoked: false, isPersistent: false };
+    const secondsAgo = (s: number) => new Date(Date.now() - s * 1000);
+    const rotatedRow = (s: number) => ({ ...liveRow, isRevoked: true, revokedAt: secondsAgo(s), lastUsedAt: secondsAgo(s) });
+    const revokeAllCall = [{ userId: 1, isRevoked: false }, expect.objectContaining({ isRevoked: true })];
+    const auditReasons = () => auditService.log.mock.calls.map(([e]) => e.metadata?.reason).filter(Boolean);
+
     beforeEach(() => {
       setupTokenMocks();
-    });
-
-    it('성공: 새 토큰 쌍 반환', async () => {
-      const storedToken = {
-        id: 'test-token-uuid',
-        userId: 1,
-        tokenHash: 'mock-hash',
-        isRevoked: false,
-        isPersistent: false,
-      };
-
       (jwtService.verify as jest.Mock).mockReturnValue(mockRefreshPayload);
-      redisService.isRefreshTokenValid.mockResolvedValue(true);
-      refreshTokenRepository.findOne.mockResolvedValue(storedToken);
       jest.spyOn(service as any, 'hashToken').mockReturnValue('mock-hash');
       usersRepository.findOne.mockResolvedValue(mockUser);
-      refreshTokenRepository.update.mockResolvedValue({});
-      redisService.revokeRefreshToken.mockResolvedValue(undefined);
+      refreshTokenRepository.update.mockResolvedValue({ affected: 1 });
+    });
+
+    it('성공: 원자적 회전(아직 안 쓴 행만 표시) 후 새 토큰 쌍', async () => {
+      refreshTokenRepository.findOne.mockResolvedValue(liveRow);
 
       const result = await service.refresh('some-refresh-token', mockContext);
 
       expect(result.accessToken).toBeDefined();
       expect(result.refreshToken).toBeDefined();
+      // 조건에 isRevoked:false 가 들어가야 동시 요청 중 하나만 이긴다 · lastUsedAt 이 "회전" 표시
+      expect(refreshTokenRepository.update).toHaveBeenCalledWith(
+        { id: 'test-token-uuid', userId: 1, isRevoked: false },
+        expect.objectContaining({ isRevoked: true, revokedAt: expect.any(Date), lastUsedAt: expect.any(Date) }),
+      );
+      expect(redisService.setSessionsRevokedAt).not.toHaveBeenCalled();
     });
 
     it('실패: verify 실패 → UnauthorizedException', async () => {
@@ -415,33 +419,58 @@ describe('AuthService', () => {
       await expect(service.refresh('expired-token', mockContext)).rejects.toThrow(UnauthorizedException);
     });
 
-    it('실패: Redis에 토큰 없음 → UnauthorizedException', async () => {
-      (jwtService.verify as jest.Mock).mockReturnValue(mockRefreshPayload);
-      redisService.isRefreshTokenValid.mockResolvedValue(false);
+    it('실패: DB 에 행 없음 / 해시 불일치 → 401 만(세션 폐기 없음)', async () => {
+      refreshTokenRepository.findOne.mockResolvedValue(null);
+      await expect(service.refresh('unknown-token', mockContext)).rejects.toThrow(UnauthorizedException);
 
-      await expect(service.refresh('revoked-token', mockContext)).rejects.toThrow(UnauthorizedException);
+      refreshTokenRepository.findOne.mockResolvedValue({ ...liveRow, tokenHash: 'other-hash' });
+      await expect(service.refresh('forged-token', mockContext)).rejects.toThrow(UnauthorizedException);
+
+      expect(refreshTokenRepository.update).not.toHaveBeenCalled();
     });
 
-    it('실패: 토큰 재사용 감지 → 전체 세션 무효화 후 UnauthorizedException', async () => {
-      const revokedToken = {
-        id: 'test-token-uuid',
-        userId: 1,
-        tokenHash: 'mock-hash',
-        isRevoked: true,
-      };
+    it('재사용 감지: 회전된 지 유예(10초)를 넘긴 토큰 → 전 세션 폐기(refresh + access 기준 시각) + 감사 로그', async () => {
+      refreshTokenRepository.findOne.mockResolvedValue(rotatedRow(60));
 
-      (jwtService.verify as jest.Mock).mockReturnValue(mockRefreshPayload);
-      redisService.isRefreshTokenValid.mockResolvedValue(true);
-      refreshTokenRepository.findOne.mockResolvedValue(revokedToken);
-      refreshTokenRepository.update.mockResolvedValue({});
-      redisService.revokeAllUserRefreshTokens.mockResolvedValue(undefined);
+      await expect(service.refresh('reused-token', mockContext)).rejects.toThrow('보안 위반');
 
-      await expect(service.refresh('reused-token', mockContext)).rejects.toThrow(UnauthorizedException);
-      // 전체 세션 무효화 호출됐는지 확인
-      expect(refreshTokenRepository.update).toHaveBeenCalledWith(
-        { userId: 1, isRevoked: false },
-        expect.objectContaining({ isRevoked: true }),
-      );
+      expect(refreshTokenRepository.update).toHaveBeenCalledWith(...revokeAllCall);
+      expect(redisService.setSessionsRevokedAt).toHaveBeenCalledWith(1, expect.any(Number), 900);
+      expect(auditReasons()).toEqual(['token_reuse_detected']);
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('유예 안: 회전 2초 뒤 옛 토큰 → 401 만, 폐기도 새 토큰도 없다(기록은 남긴다)', async () => {
+      refreshTokenRepository.findOne.mockResolvedValue(rotatedRow(2));
+
+      await expect(service.refresh('retried-token', mockContext)).rejects.toThrow('만료되거나 무효화된 토큰');
+
+      expect(refreshTokenRepository.update).not.toHaveBeenCalled();
+      expect(redisService.setSessionsRevokedAt).not.toHaveBeenCalled();
+      expect(auditReasons()).toEqual(['token_reuse_within_grace']);
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('회전이 아닌 폐기(로그아웃·비번 변경 — lastUsedAt 없음)는 오래전이어도 재사용으로 세지 않는다', async () => {
+      refreshTokenRepository.findOne.mockResolvedValue({ ...liveRow, isRevoked: true, revokedAt: secondsAgo(3600), lastUsedAt: null });
+
+      await expect(service.refresh('logged-out-token', mockContext)).rejects.toThrow('만료되거나 무효화된 토큰');
+
+      expect(refreshTokenRepository.update).not.toHaveBeenCalled();
+      expect(redisService.setSessionsRevokedAt).not.toHaveBeenCalled();
+      expect(auditReasons()).toEqual([]);
+    });
+
+    it('동시 요청의 패자: 조회 땐 살아 있었지만 표시(update)에서 진다 → 401, 새 토큰 없음, 전 세션 폐기도 없음', async () => {
+      refreshTokenRepository.findOne.mockResolvedValue(liveRow);
+      refreshTokenRepository.update.mockResolvedValue({ affected: 0 });
+
+      await expect(service.refresh('raced-token', mockContext)).rejects.toThrow(UnauthorizedException);
+
+      expect(refreshTokenRepository.update).toHaveBeenCalledTimes(1); // 회전 시도 1번뿐 — 전 세션 폐기 update 없음
+      expect(redisService.setSessionsRevokedAt).not.toHaveBeenCalled();
+      expect(auditReasons()).toEqual(['token_reuse_within_grace']);
+      expect(jwtService.sign).not.toHaveBeenCalled();
     });
   });
 
@@ -453,7 +482,6 @@ describe('AuthService', () => {
       redisService.addToBlacklist.mockResolvedValue(undefined);
       (jwtService.verify as jest.Mock).mockReturnValue({ tokenId: 'uuid', type: 'refresh' });
       refreshTokenRepository.update.mockResolvedValue({});
-      redisService.revokeRefreshToken.mockResolvedValue(undefined);
 
       const result = await service.logout(1, 'access-token', 'refresh-token', mockContext);
 
@@ -476,10 +504,11 @@ describe('AuthService', () => {
         { userId: 1, isRevoked: false },
         expect.objectContaining({ isRevoked: true }),
       );
-      expect(redisService.revokeAllUserRefreshTokens).toHaveBeenCalledWith(1);
       // TTL 은 access 토큰 수명(15분) — 그 뒤에는 이전 발급분이 전부 만료돼 있다
       expect(redisService.setSessionsRevokedAt).toHaveBeenCalledWith(1, expect.any(Number), 900);
       expect(redisService.addToBlacklist).toHaveBeenCalledWith('access-token', expect.any(Number));
+      // MCP OAuth refresh 도 같이 폐기하라고 알린다(D11) — await 해서 응답 전에 끝난다
+      expect(events.emitAsync).toHaveBeenCalledWith(SESSIONS_REVOKED_EVENT, { userId: 1 });
     });
 
     it('verifyAccessToken: 기준 시각 이전에 발급된 토큰은 거절(다른 기기의 토큰)', async () => {

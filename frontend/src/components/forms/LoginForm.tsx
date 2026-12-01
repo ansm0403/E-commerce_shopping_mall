@@ -11,18 +11,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext";
 import { AxiosError } from "axios";
-
-/**
- * Open redirect 방어:
- * - 같은 오리진 내부 경로(`/`로 시작, `//`나 `/\`로 시작 안 함)만 허용
- * - 외부 URL이나 프로토콜 상대 URL(`//evil.com`)은 차단해 홈으로 폴백
- */
-function safeRedirectPath(raw: string | null): string {
-  if (!raw) return "/";
-  if (!raw.startsWith("/")) return "/";
-  if (raw.startsWith("//") || raw.startsWith("/\\")) return "/";
-  return raw;
-}
+// Open redirect 방어(같은 사이트 경로만 · 탭/개행/역슬래시 거부) — lib 로 옮겨 단위 테스트한다
+import { safeRedirectPath } from "../../lib/navigation/safe-redirect-path";
 
 const loginSchema = z.object({
   email: z

@@ -64,41 +64,10 @@ export class RedisService {
     return value ? Number(value) : null;
   }
 
-  // ===== Refresh Token 저장 (빠른 검증용) =====
-  async storeRefreshToken(
-    userId: number,
-    tokenId: string,
-    expiresIn: number,
-  ): Promise<void> {
-    const key = `refresh:${userId}:${tokenId}`;
-    await this.redis.setex(key, expiresIn, '1');
-  }
-
-  async isRefreshTokenValid(userId: number, tokenId: string): Promise<boolean> {
-    const key = `refresh:${userId}:${tokenId}`;
-    const result = await this.redis.get(key);
-    return result === '1';
-  }
-
-  async revokeRefreshToken(userId: number, tokenId: string): Promise<void> {
-    const key = `refresh:${userId}:${tokenId}`;
-    await this.redis.del(key);
-  }
-
-  async revokeAllUserRefreshTokens(userId: number): Promise<void> {
-    const pattern = `refresh:${userId}:*`;
-    const keys = await this.redis.keys(pattern);
-
-    if (keys.length > 0) {
-      await this.redis.del(...keys);
-    }
-  }
-
-  // ===== 사용자 세션 관리 =====
-  async getUserActiveSessions(userId: number): Promise<string[]> {
-    const pattern = `refresh:${userId}:*`;
-    return await this.redis.keys(pattern);
-  }
+  // Refresh Token 은 Redis 에 두지 않는다 — DB(refresh_tokens)가 유일한 장부다.
+  // 예전엔 `refresh:<userId>:<tokenId>` 를 "빠른 검증용"으로 같이 적었는데, 회전 때 두 곳을 함께 지워서
+  // DB 의 재사용 감지 분기가 실행될 수 없었다(docs/learning/oauth/00-refresh-reuse-detection.md).
+  // 운영 Redis 에 남은 옛 키는 TTL(7일)로 사라진다.
 
   // ===== 이메일 인증 토큰 =====
   async storeEmailVerificationToken(
@@ -200,6 +169,16 @@ export class RedisService {
 
   async setCache(key: string, value: unknown, ttlSeconds: number): Promise<void> {
     await this.redis.setex(key, ttlSeconds, JSON.stringify(value));
+  }
+
+  /**
+   * 한 번만 꺼낼 수 있는 값(인가 코드 등) — 읽기와 지우기를 MULTI 로 묶어 동시에 두 요청이 같은 값을 받지 못하게 한다.
+   * GETDEL 은 Redis 6.2+ 라 로컬 Windows Redis(3.0)에 없어서 MULTI 로 쓴다.
+   */
+  async takeCache<T>(key: string): Promise<T | null> {
+    const result = await this.redis.multi().get(key).del(key).exec();
+    const raw = result?.[0]?.[1] as string | null | undefined;
+    return raw ? (JSON.parse(raw) as T) : null;
   }
 
   async delCache(key: string): Promise<void> {

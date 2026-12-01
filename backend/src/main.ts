@@ -14,6 +14,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import { join } from 'path';
+import { mountMcpOAuth } from './oauth/oauth-router';
 
 async function bootstrap() {
   // ⏱ 프로세스 타임존을 UTC 고정.
@@ -26,6 +27,10 @@ async function bootstrap() {
   // rawBody: PortOne 웹훅 서명 검증(Standard Webhooks)은 파싱 전 **원문 바이트**가 필요하다.
   // body 파서가 req.rawBody 에 원문을 같이 남긴다(payment/portone-webhook-verifier.ts).
   const app = await NestFactory.create(AppModule, { rawBody: true });
+
+  // MCP OAuth 인가 서버 엔드포인트(/authorize·/token·메타데이터…) — MCP_OAUTH_ENABLED=true 일 때만.
+  // 전역 CORS(아래 enableCors)보다 **먼저** 붙인다: 뒤면 브라우저 출처의 메타데이터·/register·/token 이 500(oauth-router.ts).
+  mountMcpOAuth(app);
 
   // Cookie Parser 미들웨어 (쿠키 읽기 위해 필요)
   app.use(cookieParser());

@@ -174,6 +174,18 @@ jobs:
       # 전역 요청 제한(기본 IP 당 100회/60초)을 CI 에서만 높인다 — 모든 스펙이 한 IP(localhost)에서 병렬로 나간다.
       # 로그인 전용 제한(IP 당 10회/5분)은 스펙이 429 때 Redis 키를 비워 흡수한다(support/login.ts).
       THROTTLE_LIMIT: '10000'
+      # MCP OAuth(docs/roadmap/ex-mcp-oauth.md 4단계) — 켠 상태로 MCP 라우트·OAuth 흐름·거절 경우를 고정한다(security/mcp-oauth).
+      # 운영은 플래그 off 로 먼저 배포한다(5단계). 비밀키는 CI 전용이고 웹 JWT 키와 달라야 부팅된다(D5). jest 도 같은 값으로 변조 토큰을 서명한다.
+      MCP_SERVER_ENABLED: 'true'
+      MCP_OAUTH_ENABLED: 'true'
+      MCP_OAUTH_ISSUER: http://localhost:4000
+      MCP_OAUTH_ACCESS_SECRET: ci-only-mcp-oauth-access-secret-do-not-use-in-production
+      # SDK 엔드포인트 레이트리밋(등록 20/시간 등)을 CI 에서만 높인다 — 모든 스펙이 한 IP 에서 나간다(THROTTLE_LIMIT 과 같은 이유)
+      MCP_OAUTH_RATE_LIMIT_SCALE: '100'
+      # MCP 라우트의 분당 30회(@Throttle)는 전역 THROTTLE_LIMIT 보다 우선한다 — 역할 경계 + mcp-oauth 가 1분 안에 30회를 넘는다
+      MCP_THROTTLE_LIMIT: '10000'
+      # 꺼진 서버면 mcp-oauth 스펙이 건너뛰지 않고 실패하게(설정 실수가 조용히 초록이 되지 않게)
+      E2E_EXPECT_MCP_OAUTH: 'true'
       # 외부 키(SMTP·Sentry·Gemini·PortOne·데모 계정)는 두지 않는다 — 없이도 부팅되고 해당 API 가 no-op/503 인지가 이 job 의 확인 항목.
 
     steps:

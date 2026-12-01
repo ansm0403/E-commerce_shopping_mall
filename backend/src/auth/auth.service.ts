@@ -22,6 +22,8 @@ import { UserModel } from '../user/entity/user.entity';
 import { RoleEntity, Role } from '../user/entity/role.entity';
 import { RegisterDto } from './dto/register.dto';
 import { EmailService } from '../intrastructure/emailVerify/email.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { SESSIONS_REVOKED_EVENT, SessionsRevokedEvent } from '../oauth/oauth.events';
 
 interface JwtPayload {
   sub: number;
@@ -57,6 +59,12 @@ export class AuthService {
   /** access 토큰 수명(초) — auth.module 의 JwtModule signOptions.expiresIn('15m')과 같아야 한다 */
   private static readonly ACCESS_TOKEN_TTL_SECONDS = 900;
   private readonly REFRESH_TOKEN_EXPIRATION = 604800; // 7일
+  /**
+   * 회전 직후 이 시간 안에 옛 refresh 가 다시 오면 재사용 감지(전 세션 폐기)를 하지 않고 401 만 준다.
+   * 동시 요청의 패자는 밀리초, 응답 유실 뒤 즉시 재시도는 수 초 — 10초면 둘 다 들어온다.
+   * 유예 안에서도 새 토큰은 주지 않으므로 길게 잡을 이유가 없다(Okta 기본 30초는 유예 안에서 토큰을 준다).
+   */
+  private static readonly REFRESH_REUSE_GRACE_MS = 10_000;
   private readonly MAX_LOGIN_ATTEMPTS = 5;
 
   constructor(
@@ -72,6 +80,7 @@ export class AuthService {
     @InjectRepository(RoleEntity)
     private readonly roleRepository: Repository<RoleEntity>,
     private readonly demoPolicy: DemoPolicyService,
+    private readonly events: EventEmitter2,
   ) {}
 
   async getMe(id: number) {
@@ -406,13 +415,6 @@ export class AuthService {
       isPersistent,
     });
 
-    // Redis에도 저장 (빠른 검증용)
-    await this.redisService.storeRefreshToken(
-      user.id,
-      tokenId,
-      this.REFRESH_TOKEN_EXPIRATION,
-    );
-
     return {
       accessToken,
       refreshToken,
@@ -449,42 +451,32 @@ export class AuthService {
       throw new UnauthorizedException('유효하지 않은 Refresh Token 형식입니다.');
     }
 
-    // Redis에서 유효성 확인 (빠른 검증)
-    const isValid = await this.redisService.isRefreshTokenValid(
-      payload.sub,
-      payload.tokenId,
-    );
-
-    if (!isValid) {
-      throw new UnauthorizedException('만료되거나 무효화된 토큰입니다.');
-    }
-
-    // DB에서 확인 (정확한 검증)
+    // DB 가 유일한 장부다. (예전엔 Redis 를 먼저 봤는데, 회전 때 Redis 키도 같이 지워져
+    // 회전된 토큰은 늘 거기서 일반 401 로 끝났다 → 아래 재사용 감지가 실행될 수 없었다.)
     const storedToken = await this.refreshTokenRepository.findOne({
       where: { id: payload.tokenId, userId: payload.sub },
     });
 
-    if (!storedToken || storedToken.isRevoked) {
-      // 토큰 재사용 시도 감지 - 모든 세션 무효화
-      await this.revokeAllUserTokens(payload.sub);
-
-      await this.auditLogService.log({
-        userId: payload.sub,
-        action: AuditAction.TOKEN_REFRESH,
-        ipAddress: context.ipAddress,
-        userAgent: context.userAgent,
-        metadata: { reason: 'token_reuse_detected' },
-        success: false,
-        errorMessage: '토큰 재사용 감지 - 모든 세션 무효화',
-      });
-
-      throw new UnauthorizedException('보안 위반이 감지되었습니다. 다시 로그인해주세요.');
+    if (!storedToken || storedToken.tokenHash !== this.hashToken(refreshToken)) {
+      throw new UnauthorizedException('만료되거나 무효화된 토큰입니다.');
     }
 
-    // 토큰 해시 검증
-    const tokenHash = this.hashToken(refreshToken);
-    if (storedToken.tokenHash !== tokenHash) {
-      throw new UnauthorizedException('유효하지 않은 토큰입니다.');
+    if (storedToken.isRevoked) {
+      return this.rejectRevokedRefresh(storedToken, context);
+    }
+
+    // 회전 = "아직 안 쓴 토큰이면 지금 쓴 것으로 표시"를 한 문장으로(원자적).
+    // 찾기와 표시를 나누면 그 틈에 같은 토큰의 동시 요청이 모두 통과해 세션이 갈라진다(e2e 실측: 동시 5건 → 5건 발급).
+    // lastUsedAt 은 회전 때만 찍는다 — 폐기된 토큰이 "회전으로" 폐기됐는지를 이 값으로 구분한다(rejectRevokedRefresh).
+    const now = new Date();
+    const claimed = await this.refreshTokenRepository.update(
+      { id: storedToken.id, userId: payload.sub, isRevoked: false },
+      { isRevoked: true, revokedAt: now, lastUsedAt: now },
+    );
+
+    if (claimed.affected !== 1) {
+      // 동시 요청 중 진 쪽 — 방금 다른 요청이 회전했다. 유예 안의 재사용과 같게 다룬다.
+      return this.rejectRevokedRefresh({ ...storedToken, isRevoked: true, revokedAt: now, lastUsedAt: now }, context);
     }
 
     // 사용자 조회
@@ -497,13 +489,6 @@ export class AuthService {
       throw new UnauthorizedException('사용자를 찾을 수 없습니다.');
     }
 
-    // 마지막 사용 시간 업데이트 후 기존 토큰 무효화
-    await this.refreshTokenRepository.update(payload.tokenId, {
-      lastUsedAt: new Date(),
-    });
-
-    await this.revokeRefreshToken(payload.tokenId, payload.sub);
-
     await this.auditLogService.log({
       userId: user.id,
       action: AuditAction.TOKEN_REFRESH,
@@ -515,6 +500,50 @@ export class AuthService {
 
     // 새 토큰 생성
     return this.generateTokens(user, context, isPersistent, payload.demoSessionId);
+  }
+
+  /**
+   * 이미 폐기된 refresh 가 왔을 때. 언제나 401 이고, 무엇을 더 하느냐만 다르다.
+   *
+   *   · 회전이 아닌 이유(로그아웃·비밀번호 변경·세션 해제)로 폐기된 토큰 → 401 만.
+   *     재사용으로 세면 비밀번호를 바꿀 때마다 다른 기기에서 "재사용 감지"가 쌓인다.
+   *   · 회전된 지 REFRESH_REUSE_GRACE_MS 안 → 401 만(폐기 없음, 새 토큰도 없음) + 기록.
+   *     같은 토큰의 동시 요청 중 진 쪽이나 응답 유실 직후 재시도 — 대개 사용자 자신이다.
+   *     유예 안에서도 토큰을 주지 않으므로 공격자가 얻는 것은 없다.
+   *   · 그 밖(회전된 토큰이 한참 뒤 다시 옴) → **재사용 감지**: 이 사용자의 세션 전부 폐기.
+   *     서버는 진짜 사용자와 공격자 중 누가 먼저 썼는지 모른다 — 둘 다 끊어야 공격자 몫도 끊긴다.
+   *     revokeAllSessions 라서 refresh 뿐 아니라 이미 발급된 access(공격자가 막 받은 것 포함)도 즉시 거절된다.
+   */
+  private async rejectRevokedRefresh(
+    token: Pick<RefreshTokenEntity, 'userId' | 'isRevoked' | 'revokedAt' | 'lastUsedAt'>,
+    context: LoginContext,
+  ): Promise<never> {
+    const rotated = !!token.lastUsedAt;
+    if (!rotated) {
+      throw new UnauthorizedException('만료되거나 무효화된 토큰입니다.');
+    }
+
+    const sinceRotationMs = Date.now() - new Date(token.revokedAt ?? token.lastUsedAt).getTime();
+    const audit = {
+      userId: token.userId,
+      action: AuditAction.TOKEN_REFRESH,
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+      success: false,
+    };
+
+    if (sinceRotationMs < AuthService.REFRESH_REUSE_GRACE_MS) {
+      await this.auditLogService.log({ ...audit, metadata: { reason: 'token_reuse_within_grace', sinceRotationMs } });
+      throw new UnauthorizedException('만료되거나 무효화된 토큰입니다.');
+    }
+
+    await this.revokeAllSessions(token.userId);
+    await this.auditLogService.log({
+      ...audit,
+      metadata: { reason: 'token_reuse_detected', sinceRotationMs },
+      errorMessage: '토큰 재사용 감지 - 모든 세션 무효화',
+    });
+    throw new UnauthorizedException('보안 위반이 감지되었습니다. 다시 로그인해주세요.');
   }
 
   // ===== 로그아웃 =====
@@ -587,6 +616,8 @@ export class AuthService {
       Math.floor(Date.now() / 1000),
       AuthService.ACCESS_TOKEN_TTL_SECONDS,
     );
+    // MCP OAuth refresh 도 같이(D11). access 는 위 기준 시각을 MCP 검증도 본다. await — 응답 전에 끊겨 있어야 한다.
+    await this.events.emitAsync(SESSIONS_REVOKED_EVENT, { userId } satisfies SessionsRevokedEvent);
 
     if (currentAccessToken) {
       const payload = this.jwtService.decode(currentAccessToken) as { exp?: number } | null;
@@ -633,13 +664,12 @@ export class AuthService {
     return crypto.randomBytes(32).toString('hex');
   }
 
+  /** 회전이 아닌 폐기(로그아웃·세션 해제) — lastUsedAt 을 건드리지 않는다(rejectRevokedRefresh 가 회전과 구분하는 근거). */
   private async revokeRefreshToken(tokenId: string, userId: number) {
-    await this.refreshTokenRepository.update(tokenId, {
-      isRevoked: true,
-      revokedAt: new Date(),
-    });
-
-    await this.redisService.revokeRefreshToken(userId, tokenId);
+    await this.refreshTokenRepository.update(
+      { id: tokenId, userId },
+      { isRevoked: true, revokedAt: new Date() },
+    );
   }
 
   private async revokeAllUserTokens(userId: number) {
@@ -647,8 +677,6 @@ export class AuthService {
       { userId, isRevoked: false },
       { isRevoked: true, revokedAt: new Date() },
     );
-
-    await this.redisService.revokeAllUserRefreshTokens(userId);
   }
 
   // ===== 활성 세션 조회 =====
