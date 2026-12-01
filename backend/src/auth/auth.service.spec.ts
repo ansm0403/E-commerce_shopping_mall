@@ -18,6 +18,8 @@ import { RoleEntity, Role } from '../user/entity/role.entity';
 import { RedisService } from '../intrastructure/redis/redis.service';
 import { AuditService } from '../audit/audit.service';
 import { EmailService } from '../intrastructure/emailVerify/email.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { SESSIONS_REVOKED_EVENT } from '../oauth/oauth.events';
 
 jest.mock('bcrypt', () => ({
   hash: jest.fn().mockResolvedValue('hashed-password'),
@@ -77,6 +79,7 @@ describe('AuthService', () => {
   let redisService: ReturnType<typeof createMockRedisService>;
   let auditService: { log: jest.Mock };
   let emailService: { sendVerificationEmail: jest.Mock };
+  let events: { emitAsync: jest.Mock };
 
   beforeEach(async () => {
     usersRepository = createMockRepository();
@@ -88,6 +91,7 @@ describe('AuthService', () => {
     redisService.checkRateLimit.mockResolvedValue(true);
     auditService = { log: jest.fn().mockResolvedValue(undefined) };
     emailService = { sendVerificationEmail: jest.fn().mockResolvedValue({ success: true }) };
+    events = { emitAsync: jest.fn().mockResolvedValue([]) };
 
     jwtService = {
       sign: jest.fn().mockReturnValue('mock-jwt-token'),
@@ -118,6 +122,7 @@ describe('AuthService', () => {
         { provide: RedisService, useValue: redisService },
         { provide: AuditService, useValue: auditService },
         { provide: EmailService, useValue: emailService },
+        { provide: EventEmitter2, useValue: events },
       ],
     }).compile();
 
@@ -502,6 +507,8 @@ describe('AuthService', () => {
       // TTL 은 access 토큰 수명(15분) — 그 뒤에는 이전 발급분이 전부 만료돼 있다
       expect(redisService.setSessionsRevokedAt).toHaveBeenCalledWith(1, expect.any(Number), 900);
       expect(redisService.addToBlacklist).toHaveBeenCalledWith('access-token', expect.any(Number));
+      // MCP OAuth refresh 도 같이 폐기하라고 알린다(D11) — await 해서 응답 전에 끝난다
+      expect(events.emitAsync).toHaveBeenCalledWith(SESSIONS_REVOKED_EVENT, { userId: 1 });
     });
 
     it('verifyAccessToken: 기준 시각 이전에 발급된 토큰은 거절(다른 기기의 토큰)', async () => {

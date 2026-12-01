@@ -171,6 +171,16 @@ export class RedisService {
     await this.redis.setex(key, ttlSeconds, JSON.stringify(value));
   }
 
+  /**
+   * 한 번만 꺼낼 수 있는 값(인가 코드 등) — 읽기와 지우기를 MULTI 로 묶어 동시에 두 요청이 같은 값을 받지 못하게 한다.
+   * GETDEL 은 Redis 6.2+ 라 로컬 Windows Redis(3.0)에 없어서 MULTI 로 쓴다.
+   */
+  async takeCache<T>(key: string): Promise<T | null> {
+    const result = await this.redis.multi().get(key).del(key).exec();
+    const raw = result?.[0]?.[1] as string | null | undefined;
+    return raw ? (JSON.parse(raw) as T) : null;
+  }
+
   async delCache(key: string): Promise<void> {
     await this.redis.del(key);
   }

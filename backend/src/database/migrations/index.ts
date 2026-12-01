@@ -9,6 +9,7 @@ import { OpsGuidedReview1790079789208 } from './1790079789208-OpsGuidedReview';
 import { MockProductSeedKey1791676800000 } from './1791676800000-MockProductSeedKey';
 import { DemoCheckout1791849600000 } from './1791849600000-DemoCheckout';
 import { SearchFoundation1791936000000 } from './1791936000000-SearchFoundation';
+import { McpOAuth1792022400000 } from './1792022400000-McpOAuth';
 
 /**
  * 마이그레이션 명시적 등록 배열.
@@ -32,4 +33,5 @@ export const migrations: Array<new () => MigrationInterface> = [
   RoleDemoFixtures1791763200000,
   DemoCheckout1791849600000,
   SearchFoundation1791936000000,
+  McpOAuth1792022400000,
 ];

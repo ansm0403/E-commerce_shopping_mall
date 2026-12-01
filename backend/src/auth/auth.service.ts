@@ -22,6 +22,8 @@ import { UserModel } from '../user/entity/user.entity';
 import { RoleEntity, Role } from '../user/entity/role.entity';
 import { RegisterDto } from './dto/register.dto';
 import { EmailService } from '../intrastructure/emailVerify/email.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { SESSIONS_REVOKED_EVENT, SessionsRevokedEvent } from '../oauth/oauth.events';
 
 interface JwtPayload {
   sub: number;
@@ -78,6 +80,7 @@ export class AuthService {
     @InjectRepository(RoleEntity)
     private readonly roleRepository: Repository<RoleEntity>,
     private readonly demoPolicy: DemoPolicyService,
+    private readonly events: EventEmitter2,
   ) {}
 
   async getMe(id: number) {
@@ -613,6 +616,8 @@ export class AuthService {
       Math.floor(Date.now() / 1000),
       AuthService.ACCESS_TOKEN_TTL_SECONDS,
     );
+    // MCP OAuth refresh 도 같이(D11). access 는 위 기준 시각을 MCP 검증도 본다. await — 응답 전에 끊겨 있어야 한다.
+    await this.events.emitAsync(SESSIONS_REVOKED_EVENT, { userId } satisfies SessionsRevokedEvent);
 
     if (currentAccessToken) {
       const payload = this.jwtService.decode(currentAccessToken) as { exp?: number } | null;

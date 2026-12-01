@@ -24,6 +24,7 @@ import { RefreshTokenEntity } from './entity/refresh-token.entity';
 import { RoleEntity, Role } from '../user/entity/role.entity';
 import { AuditLogEntity } from '../audit/entity/audit-log.entity';
 import { AuditService } from '../audit/audit.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { RedisService } from '../intrastructure/redis/redis.service';
 import { EmailService } from '../intrastructure/emailVerify/email.service';
 
@@ -91,6 +92,7 @@ describe('Auth Integration Tests', () => {
         AuditService,
         { provide: RedisService, useValue: mockRedisService },
         { provide: EmailService, useValue: mockEmailService },
+        { provide: EventEmitter2, useValue: { emitAsync: jest.fn().mockResolvedValue([]) } },
       ],
     }).compile();
 

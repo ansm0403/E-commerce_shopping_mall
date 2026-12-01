@@ -12,6 +12,7 @@ import { WishListModule } from '../wish-list/wish-list.module';
 import { UserModule } from '../user/user.module';
 import { ReviewModule } from '../review/review.module';
 import { AuthModule } from '../auth/auth.module';
+import { OAuthModule } from '../oauth/oauth.module';
 import { ConfigModule } from '@nestjs/config';
 import { RoleEntity } from '../user/entity/role.entity';
 import { RolesSeedService } from '../common/seeds/roles.seed';
@@ -111,6 +112,8 @@ function envPositiveInt(key: string, fallback: number): number {
     AssistantModule,
     // RN Ops Companion 백엔드(Sentry 인시던트 프록시). 키 없으면 비활성(503)이지만 모듈은 항상 뜬다.
     OpsModule,
+    // MCP OAuth 2.1 인가 서버 저장소·토큰(ex-mcp-oauth.md 2단계) — 엔드포인트는 아직 없다(4단계 mount)
+    OAuthModule,
     ...(process.env['NODE_SEED'] === 'true' ? [SeedModule] : []),
   ],
   controllers: [AppController],

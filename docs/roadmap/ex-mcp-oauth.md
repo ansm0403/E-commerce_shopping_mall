@@ -1,6 +1,6 @@
 # MCP OAuth 2.1 — Claude Code 를 비밀번호 없이 브라우저 로그인으로 연결한다 (인증 학습 트랙)
 
-작성일: 2026-12-01. **상태: 0·1단계 로컬 완료(미배포) — 다음 2단계.** 선행 문서 `ex-mcp-practice.md`(MCP 서버 1단계·운영 배포 `7f4ad87`).
+작성일: 2026-12-01. **상태: 0~2단계 로컬 완료(미배포) — 다음 3단계(동의 화면·API).** 선행 문서 `ex-mcp-practice.md`(MCP 서버 1단계·운영 배포 `7f4ad87`).
 표준 대조(2026-12-01 검토): 인가 코드 + PKCE S256 · redirect 정확 일치(루프백 포트 예외, RFC 8252) · 보호 리소스 메타데이터(RFC 9728) · 인가 서버 메타데이터(RFC 8414) · 동적 등록(RFC 7591) · audience 결속(RFC 8707) · refresh 회전(OAuth 2.1) · 폐기(RFC 7009) · JWT 액세스 토큰 형식(RFC 9068) · 보안 모범 사례(RFC 9700: 코드 재사용 시 토큰 폐기, refresh 절대 수명)를 따른다. **현업과 다른 점**: 현업은 인가 서버를 손으로 짜지 않고 IdP·검증된 라이브러리를 쓴다 — 이 트랙은 학습이 목적이라 직접 구현하되, 규격 검증은 SDK 핸들러에 맡기고 우리 코드는 거절 시나리오 e2e 로 고정한다.
 
 ## 0. 목표
@@ -133,7 +133,7 @@ SDK 가 주는 것: `mcpAuthRouter`(①의 메타데이터 2개 + `/authorize`·
 
 ### 5단계 — 배포 · 연결
 
-- 순서(백엔드 수동 배포, 프론트는 머지 즉시): ① 백엔드 머지·배포(플래그 off — 엔드포인트 없음, 지금과 동일) ② 마이그레이션 ③ 프론트 머지(동의 화면 — 들어올 요청이 아직 없음) ④ EC2 `.env` 에 `MCP_OAUTH_ENABLED=true`·`MCP_OAUTH_ACCESS_SECRET` → 재시작 ⑤ 운영 메타데이터·401 헤더 확인.
+- 순서(백엔드 수동 배포, 프론트는 머지 즉시): ① **마이그레이션 먼저**(`migrate.js` — 2단계부터 비밀번호 변경·웹 재사용 감지가 플래그와 무관하게 `oauth_refresh_tokens` 를 건드린다. 표 없이 새 코드가 뜨면 비밀번호 변경이 500) ② 백엔드 머지·배포(플래그 off — 엔드포인트 없음) ③ 프론트 머지(동의 화면 — 들어올 요청이 아직 없음) ④ EC2 `.env` 에 `MCP_OAUTH_ENABLED=true`·`MCP_OAUTH_ACCESS_SECRET` → 재시작 ⑤ 운영 메타데이터·401 헤더 확인.
 - Claude Code: `shop-prod`(headersHelper) 제거 → `claude mcp add --transport http shop https://api.ansmoon.dev/v1/admin/mcp --scope user` → Authenticate → 질문 3개 + 15분 뒤 재질문. MCP Inspector 로 두 번째 클라이언트 확인.
 - 정리: 사용자 환경변수 `SHOP_MCP_EMAIL/PASSWORD` **삭제**(PC 에서 비밀번호 제거가 이 트랙의 결과물 중 하나), `scripts/mcp/admin-token-header.mjs` 는 로컬 개발용으로 남길지 결정.
 - 롤백: 플래그 off → MCP 라우트는 다시 웹 토큰(headersHelper) 방식.
@@ -180,7 +180,7 @@ SDK 가 주는 것: `mcpAuthRouter`(①의 메타데이터 2개 + `/authorize`·
 |---|---|---|---|
 | 0 웹 refresh 재사용 감지 | 2026-12-01 | 로컬 완료(미배포). 실패 테스트 먼저: 새 e2e `security/refresh-reuse` 9건 중 수정 전 4~5 실패(감사 로그 0행·후속 토큰 201·다른 기기 refresh 201·access 200 + **계획에 없던 발견: 같은 토큰 동시 5건 → 5건 모두 발급**) → 수정 후 9/9(3회) · backend-e2e 전체 15 스위트 115건 · 단위 71건 · 변이 4/4 검출 · 다중 탭(운영 빌드, Web Locks) 3/3 재사용 기록 0 | 결정 = **유예 10초(A)**: 유예 안 401 만(새 토큰 없음) + `token_reuse_within_grace` 기록, 밖은 `revokeAllSessions` + `token_reuse_detected`. 직전 토큰 1회 허용(B)은 "피해자가 쉬는 동안" 감지를 면제해 버림. DB 단일 장부(Redis refresh 키 삭제)·조건부 UPDATE 원자 회전·`lastUsedAt` 으로 회전/로그아웃 구분(마이그레이션 없음). 남는 비용: Web Locks 미지원 브라우저의 동시 갱신은 로그아웃(BFF 가 쿠키 삭제). `auth.integration.spec` 은 무관하게 원래 깨져 있음(AuditService DI). 노트 `docs/learning/oauth/00-refresh-reuse-detection.md` |
 | 1 걷는 해골 | 2026-12-01 | 로컬 스파이크(브랜치 `spike/mcp-oauth-skeleton`, 머지 안 함). **Claude Code 2.1.332 연결 성공** — `/mcp` Authenticate → 도구 호출, 5분·13분 뒤 재질문 브라우저 없이. ① DCR 본문(public client, `localhost:임의포트/callback`, 자칭 이름) · `resource` 를 authorize·token·refresh 모두에 · 프로토콜 버전 `2026-07-28` 시도 후 `2025-11-25` 로 협상 ② **CIMD 를 광고하면 Claude Code 는 CIMD 사용**(client_id `https://claude.ai/oauth/claude-code-client-metadata`, `/register` 안 부름) ③ SDK 라우터 정상 — 단 **전역 CORS 앞**에 붙여야 브라우저 출처의 메타데이터·`/register`·`/token` 이 500 이 아니다 ④ `TRUST_PROXY_HOPS=1` 에서 손님 IP 로 셈 ⑤ MCP SDK 클라이언트 연결·만료 뒤 조용한 갱신(Inspector 화면은 npx 실행이 권한 거부 — 미확인). 갱신 시점: 남은 수명이 기준(120~890초 사이) 미만이면 요청 직전에 미리 | 노트 `docs/learning/oauth/01-walking-skeleton.md` · 스크립트 `scripts/mcp-oauth/{pkce-by-hand.sh,sdk-client.mjs}`. 서버가 등록을 잃으면 Claude Code 는 스스로 재등록하지 않고 `/mcp` 재인증을 요구 → 저장은 DB(D8). 결정(2026-12-01): 등록 = DCR + CIMD 허용 목록(D6) · 스파이크는 머지하지 않고 참고 브랜치로만 커밋(2단계에서 검증된 조각 — 붙이는 위치·401 형식·CIMD 확장 — 을 다시 쓴다). 스크립트는 스파이크 브랜치에만 있다 |
-| 2 저장소·토큰 | | | |
+| 2 저장소·토큰 | 2026-12-01 | 로컬 완료(미배포·미mount). 새 모듈 `backend/src/oauth/` — 표 2개(손으로 쓴 마이그레이션) · provider(대기 요청·코드 1회 소비·access JWT `at+jwt`·refresh 가족 회전·절대 수명·역할 재확인·/revoke) · CIMD 허용 목록 · D11 이벤트. **통합 테스트 30건(진짜 Postgres+Redis, 3회)** · **변이 11/11**(처음 10/11 — 동시 갱신 테스트가 풀이 비어 줄을 섰다, 풀을 데워 해결) · 단위 205건 · 빈 pgvector DB 에 마이그레이션 11건 적용 + 엔티티 스키마와 차이 0 · 그 DB 로 backend-e2e 115/115 · 실서버에서 비밀번호 변경 → OAuth refresh 폐기 확인 | 노트 `docs/learning/oauth/02-storage-and-tokens.md`. 계획에 없던 결정: MCP refresh 도 유예 10초 · 다른 클라이언트의 refresh → 가족 폐기 · D11 은 await 하는 이벤트. **배포 순서 변경: 마이그레이션 먼저**(§5 5단계) — 표 없이 새 코드가 뜨면 비밀번호 변경 500. 로컬 개발 DB 는 SearchFoundation 미적용이라 이 브랜치로 띄우면 같은 500 |
 | 3 동의 화면·API | | | |
 | 4 MCP 전환·보안 경계 | | | |
 | 5 배포·연결 | | | |
