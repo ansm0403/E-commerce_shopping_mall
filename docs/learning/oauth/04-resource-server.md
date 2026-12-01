@@ -108,3 +108,19 @@ RFC 6749 §4.1.2.1 은 요청에 state 가 있었다면 오류 응답에도 넣�
 
 - **운영 이미지 A/B(옛/새 이미지 같은 env)는 5단계로 옮겼다.** 이미지 빌드가 필요한 배포 확인이고, 5단계의 배포 순서(마이그레이션 먼저 → 플래그 off 배포 → 켜기)와 같이 해야 의미가 있다.
 - `ex-mcp-practice` 의 엣지 점검 스크립트(세션 스크래치라 남아 있지 않다) 대신, 같은 항목(배치 400 · GET 405)을 OAuth 토큰으로 e2e 에 넣었다.
+
+## 9. 실제 구현으로 Claude Code 연결(로컬, 2026-12-01)
+
+1단계는 스파이크 코드(자동 허용·메모리)로 확인했다. 운영 전에 **진짜 경로**(CIMD 허용 목록 → 로그인 → 동의 화면 → DB 저장 → JWT access → 가족 회전)로 한 번 더 걸었다.
+
+| 시각 | 무엇이 | 누가(UA) |
+|---|---|---|
+| 22:48:35 | 쇼핑몰 로그인 | 브라우저 |
+| 22:48:48 | 동의 → 인가 코드(`OAUTH_CODE_ISSUED`, client = `https://claude.ai/oauth/claude-code-client-metadata`) | 브라우저(허용 클릭) |
+| 22:48:48 | 같은 초에 토큰 교환(`OAUTH_TOKEN_ISSUED`) | Claude Code(Bun) |
+| 22:49:46 | MCP `get_order_stats` — 서버 로그 `client=https://claude.ai/…` | Claude Code |
+| 23:10:35 | access 만료(23:03:48) 7분 뒤 질문 → refresh 회전(`OAUTH_TOKEN_REFRESH`) → 도구 호출, 브라우저 없음 | Claude Code |
+
+- `/register` 가 한 번도 불리지 않았다 — 메타데이터가 CIMD 를 광고하니 Claude Code 는 claude.ai 문서 주소를 client_id 로 썼다(1단계 실측과 같다).
+- refresh 가족 2행(사용 1 · 폐기 0) — 재사용 감지 오탐 없음.
+- §0 의 시연 기준("15분이 지나도 다시 로그인하지 않고 계속 동작")을 로컬에서 충족. 남은 것은 운영(5단계).
