@@ -188,9 +188,9 @@ WHERE status = 'approved' AND "updatedAt" > "approvedAt" + interval '1 minute';
 
 | 항목 | 수정 전 | 수정 후 |
 | --- | --- | --- |
-| 점검 대상 API 수 | 95 (클라이언트가 부르는 메서드+경로, 백엔드 라우트 112개 중 — `list-api-surface.mjs`) | 95 (라우트 **107**개 중 — 2026-10-20 §9 에서 미호출 5개 삭제) |
-| 미호출 라우트 중 분류 안 된 것 | 18 (분모 밖, 보지 않음) | **0** (13개 전부 §9 표 — 삭제 5 · 상시 확인 3 · 의도된 공개 1 · 외부 전용 1 · B 커버 8) |
-| 시나리오 수 (A / B / C / D) | 0 / 0 / 4 / 0 (2026-10-15, 셀러 신청만) | 12 / 6 (라우트 59개 — 관리자 36·셀러 11·구매자 12, 처음 적은 60 은 오기) / 14 / 13 (목록 쿼리 19개 + 웹훅 D-13) = 45건 → 2026-10-20 B-7~B-9 추가 **48건** |
+| 점검 대상 API 수 | 95 (클라이언트가 부르는 메서드+경로, 백엔드 라우트 112개 중 — `list-api-surface.mjs`) | 95 (라우트 **107**개 중 — 2026-10-20 §9 에서 미호출 5개 삭제) → 2026-12-01 MCP 3개 추가로 라우트 **110**개(분모 95 그대로) |
+| 미호출 라우트 중 분류 안 된 것 | 18 (분모 밖, 보지 않음) | **0** (13개 전부 §9 표 — 삭제 5 · 상시 확인 3 · 의도된 공개 1 · 외부 전용 1 · B 커버 8) → 2026-12-01 MCP 3개 추가 16개, 여전히 **0**(B 커버 11) |
+| 시나리오 수 (A / B / C / D) | 0 / 0 / 4 / 0 (2026-10-15, 셀러 신청만) | 12 / 6 (라우트 59개 — 관리자 36·셀러 11·구매자 12, 처음 적은 60 은 오기) / 14 / 13 (목록 쿼리 19개 + 웹훅 D-13) = 45건 → 2026-10-20 B-7~B-9 추가 **48건**. B 라우트 수는 59(10-16) → **58**(10-20 `POST /products/seed` 를 REMOVED_ROUTES 로 옮김, 관리자 35 — 10-23 정정 #86 의 36/59 는 10-16 시점 값) → **61**(2026-12-01 `/admin/mcp` 3개, 관리자 38) |
 | 실패한 경계 시나리오 | 4 (결함 1건, 변조 경로 4개 — PR #74 CI 로그) | **0** (3단계 PR #75; 4단계 추가 40건도 로컬 0 실패 — 객체·역할 경계는 코드 검토대로 빈틈 없음 확정) |
 | 정상 요청(D) 실패 | — | 0 (거절 모드에서 D 12건 + 기존 58건 통과) |
 | CI `security-e2e` 실행 시간 | **2분 0초** (PR #73 첫 실행 — 설치 47s·빌드 9s·마이그레이션 1s·health 2s·e2e 본체 13s. 기존 `ci` job 2분 46초보다 짧다) | **2분 18초** (PR #75, 스펙 9개) → **2분 37초** (PR #77, 스펙 14개 102건 — e2e 본체 14s) |
@@ -248,10 +248,10 @@ WHERE status = 'approved' AND "updatedAt" > "approvedAt" + interval '1 minute';
 | `GET /health` | 공개 | UptimeRobot · compose healthcheck · CI 헬스 대기 | 의도된 공개 | 503 readiness, 레이트리밋 제외(§ex-observability-map) |
 | `POST /payments/webhook` | 공개(서명 + nginx IP) | PortOne 서버 | 외부 발신 전용 | §3 "웹훅", D-13 |
 | `POST /admin/assistant/chat` · `/admin/categories` 4개 · `/ops/analyses/stats` · `/ops/incidents/:id/note` · `/admin/payments/:orderNumber/cancel` | admin(+데모 차단) | 없음 — 관리자 카테고리 화면 stub·CLI·향후 화면 | 유지 | B-1~B-3·B-6 이 이미 401/403 을 확인(스펙 라우트 64개에 포함) |
-| `POST · GET · DELETE /admin/mcp` (2026-11-01 추가, `feat/mcp-practice`) | admin(데모 차단 없음 — 채팅과 같게) + `MCP_SERVER_ENABLED` 가드(기본 off → 404) | 없음 — 로컬 Claude Code(MCP 클라이언트) 연습용 | 유지(로컬 연습용, **운영에 켜지 않음**) | 가드 순서 Jwt → Roles → 플래그라 꺼져 있어도 토큰 없음 401 · 구매자 403, 관리자만 404(curl, 세 메서드). POST 본문은 DTO 없이 `req.body`(JSON-RPC) → `check-dto-decorators` **대상 밖** — 형식은 SDK, 도구 인자는 `parseToolArguments`(zod strict). GET·DELETE 는 stateless 라 405. `role-boundary` 미포함(머지 때 결정). 설계 `ex-mcp-practice.md` |
+| `POST · GET · DELETE /admin/mcp` (2026-11-01 추가, 2026-12-01 운영 결정) | admin + **데모 관리자 차단**(`DemoAccountGuard`, 세 메서드 모두) + 분당 30회 + `MCP_SERVER_ENABLED` 가드(기본 off → 404) | 없음(화면 밖) — Claude Code(MCP 클라이언트)가 `headersHelper` 로그인 토큰으로 부른다 | 유지(운영은 `.env` 로 켬) | 가드 순서 Jwt → Roles → Demo → 플래그라 꺼져 있어도 토큰 없음 401 · 구매자/셀러 403 · 데모 관리자 403 — `role-boundary` B-1~B-3·B-6 에 세 메서드 포함(2026-12-01 로컬 9/9). 데모 차단 이유: 채팅은 Gemini 분당 한도가 호출을 늦추지만 MCP 는 도구를 직접 불러, 공개 데모 계정으로 의미 검색을 반복하면 임베딩 무료 한도(하루 1,000건)를 몇 분 만에 쓴다. POST 본문은 DTO 없이 `req.body`(JSON-RPC) → `check-dto-decorators` **대상 밖** — 형식은 SDK, 도구 인자는 `parseToolArguments`(zod strict). GET·DELETE 는 stateless 라 405. **배열 본문(JSON-RPC 배치)은 400** — SDK 가 배치를 전부 실행해서 요청 1번에 도구 호출 40개를 실으면 분당 30회가 1,200회/분이 되는 우회를 2026-12-01 엣지 점검에서 실측하고 막았다(`mcp.controller.spec.ts`). OAuth·감사 로그 없음(감수). 설계 `ex-mcp-practice.md` §9 |
 
 결과: 라우트 **112 → 107**, 미호출 **18 → 13**, 13개 전부 위 표에 분류됨(삭제 5 · 상시 확인 3 · 의도된 공개 1 · 외부 전용 1 · B 커버 8). 더 이상 "보지 않은 라우트"는 없다.
-(2026-11-01, `feat/mcp-practice` 브랜치: MCP 연습 라우트 3개 추가 → 110 / 미호출 16. main 에 머지하기 전까지 main 의 수치는 107 / 13 그대로.)
+(2026-12-01 MCP 3개 머지 → 라우트 110 / 미호출 16, 16개 전부 분류(B 커버 11).)
 
 ### 시드 엔드포인트 악용 흔적 (2026-10-20 배포 뒤 확인, 면접 "실제 피해는 없었나" 대비)
 

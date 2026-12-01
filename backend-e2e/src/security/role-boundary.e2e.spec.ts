@@ -10,7 +10,7 @@ import { auth } from '../support/commerce';
  * (docs/roadmap/ex-security-api-boundary.md §4 시나리오 B)
  *
  * 공격자 모델: 화면에서 `admin/*`·`ops/*` 주소를 수집한 뒤 자기 토큰으로 직접 호출한다.
- * 라우트 목록은 scripts/security/list-api-surface.mjs 의 결과(백엔드 라우트 107개 중 admin 역할 36개)다 —
+ * 라우트 목록은 scripts/security/list-api-surface.mjs 의 결과(백엔드 라우트 110개 중 admin 전용 38개 — MCP 3개 포함)다 —
  * 화면이 부르지 않는 관리자 라우트(카테고리·결제 취소)도 존재하므로 함께 넣는다. 미호출 라우트의 분류는 §9
  * (2026-10-20: 시드 등 5개 삭제 → REMOVED_ROUTES, 세션 관리 3개는 LOGIN_ROUTES 로 상시 확인).
  *
@@ -58,6 +58,10 @@ const ADMIN_ROUTES: Route[] = [
   ['POST', '/admin/assistant/stream'],
   ['POST', '/admin/assistant/stream/cancel'],
   ['GET', '/admin/assistant/conversations/999999/messages'],
+  // MCP 엔드포인트 — 조회 도구뿐이지만 데모 관리자는 세 메서드 모두 막는다(플래그가 꺼져 있어도 가드가 먼저라 403)
+  ['POST', '/admin/mcp', true],
+  ['GET', '/admin/mcp', true],
+  ['DELETE', '/admin/mcp', true],
   ['GET', '/ops/incidents'],
   ['GET', '/ops/incidents/999999'],
   ['POST', '/ops/incidents/999999/analysis'],
