@@ -268,6 +268,11 @@ export class McpOAuthProvider implements OAuthServerProvider {
     }
   }
 
+  /** MCP 가드가 매 요청 역할·데모 여부를 다시 읽는다 — access(15분) 안에서도 관리자에서 내려가면 즉시 막히게 */
+  findUserWithRoles(userId: number): Promise<UserModel | null> {
+    return this.users.findOne({ where: { id: userId }, relations: ['roles'] });
+  }
+
   /** D11 — 비밀번호 변경 등 "자격 증명이 바뀐" 뒤: 이 사용자의 MCP refresh 전부 폐기(access 는 sessions-revoked-at 으로) */
   async revokeAllForUser(userId: number): Promise<void> {
     await this.refreshTokens.update({ userId, revokedAt: IsNull() }, { revokedAt: new Date(), revokedReason: 'sessions_revoked' });

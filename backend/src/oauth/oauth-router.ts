@@ -24,12 +24,18 @@ export function mountMcpOAuth(app: INestApplication): void {
   void config.accessSecret; // 없거나 웹 키와 같으면 여기서 throw → 부팅 실패
 
   const expressApp = app.getHttpAdapter().getInstance() as Express;
+  // SDK 기본값과 같은 창·한도에 배수만 곱한다(MCP_OAUTH_RATE_LIMIT_SCALE, 기본 1). 키는 req.ip — 운영은 TRUST_PROXY_HOPS=1 로 손님 IP(1단계 실측)
+  const limit = (windowMs: number, max: number) => ({ rateLimit: { windowMs, max: max * config.rateLimitScale } });
   const options = {
     provider: app.get(McpOAuthProvider),
     issuerUrl: new URL(config.issuer),
     resourceServerUrl: new URL(config.resource),
     scopesSupported: [McpOAuthConfig.SCOPE],
     resourceName: 'Shopping mall admin tools',
+    authorizationOptions: limit(15 * 60_000, 100),
+    tokenOptions: limit(15 * 60_000, 50),
+    clientRegistrationOptions: limit(60 * 60_000, 20),
+    revocationOptions: limit(15 * 60_000, 50),
   };
   const metadata = { ...createOAuthMetadata(options), client_id_metadata_document_supported: true };
 

@@ -38,6 +38,15 @@ export class McpOAuthConfig {
     return new URL('v1/admin/mcp', this.issuer).href;
   }
 
+  /**
+   * SDK 엔드포인트별 레이트리밋 배수(기본 1 = SDK 기본값 그대로: 인가 100/15분 · 토큰 50/15분 · 등록 20/시간 · 폐기 50/15분, IP 기준).
+   * CI 처럼 한 IP 에서 e2e 가 몰리는 환경에서만 높인다 — 전역 THROTTLE_LIMIT 과 같은 방식.
+   */
+  get rateLimitScale(): number {
+    const scale = Number(this.config.get<string>('MCP_OAUTH_RATE_LIMIT_SCALE') ?? 1);
+    return Number.isFinite(scale) && scale >= 1 ? scale : 1;
+  }
+
   get frontendUrl(): string {
     return (this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3000').replace(/\/$/, '');
   }

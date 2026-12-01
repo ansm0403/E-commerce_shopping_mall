@@ -144,8 +144,16 @@ async function statusesOf(routes: Route[], token?: string): Promise<Record<strin
   for (const r of routes) out[`${r[0]} ${r[1]}`] = (await call(r, token)).status;
   return out;
 }
-const expectAll = (actual: Record<string, number>, code: number) =>
-  expect(actual).toEqual(Object.fromEntries(Object.keys(actual).map((k) => [k, code])));
+const expectAll = (actual: Record<string, number>, code: number, overrides: Record<string, number> = {}) =>
+  expect(actual).toEqual(Object.fromEntries(Object.keys(actual).map((k) => [k, overrides[k] ?? code])));
+
+/**
+ * MCP OAuth 가 켜진 서버(MCP_OAUTH_ENABLED — CI security-e2e)에서는 MCP 3라우트가 **웹 토큰을 아예 받지 않는다**(ex-mcp-oauth.md D10):
+ * 역할과 무관하게 401 + WWW-Authenticate. 꺼진 서버(로컬 기본)에서는 웹 토큰 방식이라 역할 가드의 403.
+ * 서버 상태는 보호 리소스 메타데이터(켜졌을 때만 있다)로 판단한다 — 같은 스펙이 두 설정에서 모두 맞게.
+ */
+const MCP_ROUTE_KEYS = ADMIN_ROUTES.filter((r) => r[1] === '/admin/mcp').map((r) => `${r[0]} ${r[1]}`);
+const mcpOverride = (oauthOn: boolean): Record<string, number> => (oauthOn ? Object.fromEntries(MCP_ROUTE_KEYS.map((k) => [k, 401])) : {});
 
 describe('역할 경계: 관리자·운영·셀러·구매자 전용 API (HTTP e2e)', () => {
   let ds: DataSource;
@@ -155,6 +163,7 @@ describe('역할 경계: 관리자·운영·셀러·구매자 전용 API (HTTP e
   let buyerUserId: number;
   let sellerUserId: number;
   let categoriesBefore: number;
+  let mcpOAuthOn = false;
 
   beforeAll(async () => {
     ds = createDataSource();
@@ -172,6 +181,8 @@ describe('역할 경계: 관리자·운영·셀러·구매자 전용 API (HTTP e
     seller = (await login(emails.seller)).accessToken;
     demoAdmin = (await login(emails.demoAdmin)).accessToken;
     categoriesBefore = (await ds.query(`SELECT count(*)::int AS n FROM categories`))[0].n;
+    const root = String(axios.defaults.baseURL).replace(/\/v1\/?$/, '');
+    mcpOAuthOn = (await axios.get(`${root}/.well-known/oauth-protected-resource/v1/admin/mcp`)).status === 200;
   }, 60_000);
 
   afterAll(async () => {
@@ -186,11 +197,11 @@ describe('역할 경계: 관리자·운영·셀러·구매자 전용 API (HTTP e
   }, 60_000);
 
   it(`B-2 구매자 토큰으로 관리자·운영 라우트 ${ADMIN_ROUTES.length}개 → 전부 403`, async () => {
-    expectAll(await statusesOf(ADMIN_ROUTES, buyer), 403);
+    expectAll(await statusesOf(ADMIN_ROUTES, buyer), 403, mcpOverride(mcpOAuthOn));
   }, 60_000);
 
   it(`B-3 셀러 토큰으로 관리자·운영 라우트 ${ADMIN_ROUTES.length}개 → 전부 403`, async () => {
-    expectAll(await statusesOf(ADMIN_ROUTES, seller), 403);
+    expectAll(await statusesOf(ADMIN_ROUTES, seller), 403, mcpOverride(mcpOAuthOn));
   }, 60_000);
 
   it(`B-4 구매자 토큰으로 셀러 전용 라우트 ${SELLER_ROUTES.length}개 → 전부 403`, async () => {
@@ -203,7 +214,7 @@ describe('역할 경계: 관리자·운영·셀러·구매자 전용 API (HTTP e
 
   it('B-6 데모 관리자는 조회는 되지만 쓰기(DemoAccountGuard)는 전부 403 — 카테고리 수도 그대로', async () => {
     const writes = ADMIN_ROUTES.filter((r) => r[2]);
-    expectAll(await statusesOf(writes, demoAdmin), 403);
+    expectAll(await statusesOf(writes, demoAdmin), 403, mcpOverride(mcpOAuthOn));
 
     // 조회는 막히지 않아야 한다(대시보드·목록). 외부 키 없는 서버의 ops 는 503 이 정상.
     const reads = await statusesOf(
