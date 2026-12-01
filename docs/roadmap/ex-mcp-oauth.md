@@ -1,6 +1,6 @@
 # MCP OAuth 2.1 — Claude Code 를 비밀번호 없이 브라우저 로그인으로 연결한다 (인증 학습 트랙)
 
-작성일: 2026-12-01. **상태: 0단계 로컬 완료(미배포) — 다음 1단계.** 선행 문서 `ex-mcp-practice.md`(MCP 서버 1단계·운영 배포 `7f4ad87`).
+작성일: 2026-12-01. **상태: 0·1단계 로컬 완료(미배포) — 다음 2단계.** 선행 문서 `ex-mcp-practice.md`(MCP 서버 1단계·운영 배포 `7f4ad87`).
 표준 대조(2026-12-01 검토): 인가 코드 + PKCE S256 · redirect 정확 일치(루프백 포트 예외, RFC 8252) · 보호 리소스 메타데이터(RFC 9728) · 인가 서버 메타데이터(RFC 8414) · 동적 등록(RFC 7591) · audience 결속(RFC 8707) · refresh 회전(OAuth 2.1) · 폐기(RFC 7009) · JWT 액세스 토큰 형식(RFC 9068) · 보안 모범 사례(RFC 9700: 코드 재사용 시 토큰 폐기, refresh 절대 수명)를 따른다. **현업과 다른 점**: 현업은 인가 서버를 손으로 짜지 않고 IdP·검증된 라이브러리를 쓴다 — 이 트랙은 학습이 목적이라 직접 구현하되, 규격 검증은 SDK 핸들러에 맡기고 우리 코드는 거절 시나리오 e2e 로 고정한다.
 
 ## 0. 목표
@@ -76,11 +76,11 @@ SDK 가 주는 것: `mcpAuthRouter`(①의 메타데이터 2개 + `/authorize`·
 | # | 결정 | 이유 | 버린 대안 |
 |---|---|---|---|
 | D1 | **우리 백엔드가 인가 서버까지 맡는다**(AS = RS, issuer `https://api.ansmoon.dev`) | 학습이 목적 — 토큰 발급·회전·폐기를 직접 짠다. 사용자 계정이 이미 우리 DB 에 있어 계정 연결 문제가 없다 | 외부 IdP(Auth0 등): 코드는 적지만 핵심을 남이 한다 + 계정 연결·콘솔 설정·무료 한도 |
-| D2 | SDK `mcpAuthRouter` 를 `main.ts` 에서 **앱 루트**에 `expressApp.use` 로 붙인다(`/uploads` 와 같은 방식, `/v1` 밖) | SDK 가 "루트에 설치"를 요구. nginx 는 443 `location /` 로 전부 넘겨 변경 없음. Nest 전역 파이프·Throttler 밖이라 검증·제한은 SDK 가 한다 | Nest 컨트롤러로 엔드포인트를 직접 구현: 규격 검증을 다시 짜야 한다 |
+| D2 | SDK `mcpAuthRouter` 를 `main.ts` 에서 **앱 루트**에 `expressApp.use` 로 붙인다(`/v1` 밖). **위치는 `NestFactory.create` 직후, `enableCors` 보다 앞**(1단계 실측: 뒤에 붙이면 브라우저 출처의 메타데이터·`/register`·`/token` 이 전역 CORS 에 걸려 500) | SDK 가 "루트에 설치"를 요구. nginx 는 443 `location /` 로 전부 넘겨 변경 없음. Nest 전역 파이프·Throttler 밖이라 검증·제한은 SDK 가 한다 | Nest 컨트롤러로 엔드포인트를 직접 구현: 규격 검증을 다시 짜야 한다 |
 | D3 | 동의 화면은 **Next.js 페이지**(`shop.ansmoon.dev/oauth/consent`) | 이미 있는 웹 로그인 세션을 그대로 쓴다(로그인돼 있으면 바로 동의). 프론트 지원자로서 보여줄 부분. 백엔드 HTML 은 helmet CSP·CSRF 를 따로 풀어야 한다 | 백엔드가 HTML 폼 렌더 |
 | D4 | 동의 결정은 **`fetch` POST → `{ redirectUrl }` → `location.assign`** | 프론트 CSP `form-action 'self'` 가 폼 제출의 리다이렉트(→ localhost)를 막는다. 결정 API 는 `authClient`(Bearer, 쿠키 아님)라 CSRF 면역 | 폼 POST → 302 |
 | D5 | access token = **별도 비밀키**(`MCP_OAUTH_ACCESS_SECRET`) HS256 JWT, 15분, **RFC 9068(JWT 액세스 토큰) 형식** — 헤더 `typ: at+jwt`, 클레임 `iss`·`aud`(=MCP URL)·`sub`·`client_id`·`iat`·`exp`·`jti`·`scope: "mcp:read"` + `roles`. 검증은 `typ` 까지 확인 | 비밀키가 달라 웹 가드에선 **구조적으로** 무효 — "MCP 토큰으로 웹 관리자 API" 가 원천 차단. `typ` 검사는 다른 종류의 JWT(예: refresh·id 토큰)를 access 로 착각하는 혼동을 막는다. 15분은 웹과 같은 정책. 대칭키는 발급자 = 검증자(AS = RS)라 충분 — 검증 서버가 분리되면 비대칭키 + JWKS 로 | 웹과 같은 키 + `aud` 검사만: 웹 가드 전부에 aud 검사를 넣어야 하고 하나라도 빠지면 뚫린다 · RS256 + JWKS: 지금은 공개키를 받을 다른 서버가 없다 |
-| D6 | **동적 등록은 루프백 redirect_uri 만 허용**(`http://localhost|127.0.0.1|[::1]`) | 공격자가 자기 서버를 redirect_uri 로 등록하고 관리자에게 동의 링크를 보내면(동의 피싱) code 가 공격자에게 간다. 루프백만 받으면 code 는 **동의한 사람의 PC** 로만 간다. Claude Code·Inspector 는 루프백을 쓴다 | 전부 허용 + 동의 화면 경고만: 사람의 주의에 기댄다. (claude.ai 웹 커넥터의 https 콜백은 나중에 허용 목록 env 로) |
+| D6 | **클라이언트 등록 = DCR(루프백 redirect 만) + CIMD(허용 목록)**(2026-12-01, 1단계 실측 후 결정). DCR 은 redirect_uri 를 루프백(`localhost`·`127.0.0.1`·`[::1]`, http)으로 제한. CIMD 는 client_id URL 이 허용 목록(`MCP_OAUTH_CIMD_CLIENTS`, 기본 `https://claude.ai/oauth/claude-code-client-metadata` 하나)에 있을 때만 문서를 가져오고(시간 제한·캐시), 문서의 `client_id` 가 URL 과 같고 redirect 가 루프백일 때만 받는다. 메타데이터에 `client_id_metadata_document_supported: true` 를 직접 더한다(SDK 서버는 CIMD 를 모른다) | **루프백 제한**: 공격자가 자기 서버를 redirect_uri 로 등록하고 관리자에게 동의 링크를 보내면(동의 피싱) code 가 공격자에게 간다. 루프백만 받으면 code 는 **동의한 사람의 PC** 로만 간다 — CIMD 문서에도 같은 검사를 건다(누구나 자기 https 주소에 문서를 올릴 수 있다). **CIMD**: 스펙 SHOULD, Claude Code 는 광고하면 CIMD 를 쓴다(실측) — 동의 화면에서 신원을 **도메인으로** 보여 줄 수 있다(DCR 의 `client_name` 은 자칭). 허용 목록이라 임의 URL 을 가져오는 SSRF 가 없다. DCR 은 SDK 클라이언트·Inspector 용으로 남긴다 | 비루프백 전부 허용 + 동의 화면 경고만: 사람의 주의에 기댄다 · DCR 만: Claude Code 신원을 확인할 길이 없다 · CIMD 를 아무 URL 이나: 서버가 남의 주소를 가져오는 SSRF 표면 + DCR 클라이언트를 못 받는다. (claude.ai 웹 커넥터의 https 콜백은 나중에 허용 목록 env 로) |
 | D7 | refresh token = **불투명 랜덤 문자열**(32바이트), DB 에 해시만. `family_id` 로 묶어 회전, **이미 회전된 토큰이 다시 오면 가족 전체 폐기** + 감사 로그. 개별 토큰 30일 + **가족 절대 수명 90일**(그 뒤엔 다시 브라우저 로그인) | OAuth 2.1 이 public client 에 회전 또는 송신자 제한을 요구. 절대 수명은 RFC 9700 의 "오래된 refresh 만료" 권고 — 회전만 하면 30일마다 연장돼 영원히 산다. 0단계에서 웹 refresh 의 재사용 감지를 먼저 고쳐 같은 패턴을 익힌다 | refresh 를 JWT 로: 폐기하려면 어차피 저장소가 필요 · 절대 수명 없음: 한 번 동의로 무기한 |
 | D8 | 저장소: `oauth_clients`·`oauth_refresh_tokens` = **DB**(마이그레이션), 대기 요청(10분)·인가 코드(5분, 일회용) = **Redis**. 코드를 토큰으로 바꿀 때 "코드 → 발급한 `family_id`" 를 Redis 에 코드 수명보다 길게(예: 1시간) 남겨, **이미 쓴 코드가 다시 오면 그 코드로 발급한 가족까지 폐기** | 오래 사는 것은 DB, 짧게 사는 일회용은 TTL 이 있는 Redis. 코드 재사용은 "코드가 새어 나가 누군가 먼저 바꿨다"는 신호라 RFC 9700 이 그 토큰의 폐기를 권고(SHOULD) — 거절만 하면 먼저 바꾼 쪽(공격자일 수 있다)이 토큰을 계속 쓴다 | 전부 DB: 만료 청소가 필요 · 코드 재사용 시 거절만 |
 | D9 | 동의 API(`/v1/oauth/requests/:id`, `…/decision`)는 **로그인 필수 + 관리자·비데모만 허용**. 요청 id 는 32바이트 랜덤·일회용. `state` 는 클라이언트 것을 그대로 돌려준다 | 동의 단계가 사실상 "관리자 권한을 남에게 주는" 순간 — 웹 가드와 같은 기준. 로그인 CSRF 숙제(§8)를 이 API 설계로 다룬다 | 비관리자도 동의 가능 → MCP 가드에서 거절: 쓸모없는 토큰이 발급된다 |
@@ -167,10 +167,10 @@ SDK 가 주는 것: `mcpAuthRouter`(①의 메타데이터 2개 + `/authorize`·
 
 ## 8. 위험 · 미확인 (1단계 스파이크에서 먼저 본다)
 
-- Claude Code 의 OAuth 클라이언트 동작(등록 본문, `resource` 파라미터, 콜백 포트, 토큰 갱신 시점) — 문서가 아니라 실측으로 확인.
-- MCP 스펙 개정(2025-11)의 클라이언트 등록 방식(Client ID Metadata Document) — 기억에 기댄 정보라 **스펙 원문으로 확인** 후 1단계 ②에서 결정.
-- SDK 라우터(express 5.3.0 사본)를 Nest 의 express 5.2.1 앱에 붙였을 때의 동작 — `ex-mcp-practice` 배포 때 두 사본이 공존함을 확인했다.
-- SDK 레이트리밋은 프로세스 메모리 + `req.ip` — `TRUST_PROXY_HOPS=1` 에서 손님 IP 로 세는지.
+- ~~Claude Code 의 OAuth 클라이언트 동작~~ → 1단계 실측(§9, 학습 노트 01 §3).
+- ~~MCP 스펙 개정의 등록 방식~~ → 스펙 2025-11-25 원문 확인: CIMD 는 클라이언트·서버 모두 SHOULD, DCR 은 MAY(하위 호환). SDK 1.32.2 **서버**는 CIMD 를 모른다(클라이언트만 지원). Claude Code 는 광고하면 CIMD 를 쓴다(실측).
+- ~~SDK 라우터를 Nest 앱에 붙였을 때~~ → 정상. 단 `enableCors` 보다 먼저 붙인다(노트 01 §4-3).
+- ~~SDK 레이트리밋의 IP~~ → `TRUST_PROXY_HOPS=1` 에서 손님 IP(XFF 마지막 값)로 센다. 프로세스 메모리라 재시작 시 초기화.
 - 동적 등록이 공개 엔드포인트 — SDK 기본 20회/시간 + 오래된 미사용 클라이언트 정리(크론) 필요 여부.
 - 동의 API 는 Vercel 프록시(`/api/*`)를 거친다 — POST 에 `Origin` 이 붙으므로 `CORS_ORIGINS` 에 프론트 도메인 필요(이미 있음). 로컬 3100 확인 때 함정(CLAUDE.md §9).
 
@@ -179,7 +179,7 @@ SDK 가 주는 것: `mcpAuthRouter`(①의 메타데이터 2개 + `/authorize`·
 | 단계 | 날짜 | 결과 | 비고 |
 |---|---|---|---|
 | 0 웹 refresh 재사용 감지 | 2026-12-01 | 로컬 완료(미배포). 실패 테스트 먼저: 새 e2e `security/refresh-reuse` 9건 중 수정 전 4~5 실패(감사 로그 0행·후속 토큰 201·다른 기기 refresh 201·access 200 + **계획에 없던 발견: 같은 토큰 동시 5건 → 5건 모두 발급**) → 수정 후 9/9(3회) · backend-e2e 전체 15 스위트 115건 · 단위 71건 · 변이 4/4 검출 · 다중 탭(운영 빌드, Web Locks) 3/3 재사용 기록 0 | 결정 = **유예 10초(A)**: 유예 안 401 만(새 토큰 없음) + `token_reuse_within_grace` 기록, 밖은 `revokeAllSessions` + `token_reuse_detected`. 직전 토큰 1회 허용(B)은 "피해자가 쉬는 동안" 감지를 면제해 버림. DB 단일 장부(Redis refresh 키 삭제)·조건부 UPDATE 원자 회전·`lastUsedAt` 으로 회전/로그아웃 구분(마이그레이션 없음). 남는 비용: Web Locks 미지원 브라우저의 동시 갱신은 로그아웃(BFF 가 쿠키 삭제). `auth.integration.spec` 은 무관하게 원래 깨져 있음(AuditService DI). 노트 `docs/learning/oauth/00-refresh-reuse-detection.md` |
-| 1 걷는 해골 | | | |
+| 1 걷는 해골 | 2026-12-01 | 로컬 스파이크(브랜치 `spike/mcp-oauth-skeleton`, 머지 안 함). **Claude Code 2.1.332 연결 성공** — `/mcp` Authenticate → 도구 호출, 5분·13분 뒤 재질문 브라우저 없이. ① DCR 본문(public client, `localhost:임의포트/callback`, 자칭 이름) · `resource` 를 authorize·token·refresh 모두에 · 프로토콜 버전 `2026-07-28` 시도 후 `2025-11-25` 로 협상 ② **CIMD 를 광고하면 Claude Code 는 CIMD 사용**(client_id `https://claude.ai/oauth/claude-code-client-metadata`, `/register` 안 부름) ③ SDK 라우터 정상 — 단 **전역 CORS 앞**에 붙여야 브라우저 출처의 메타데이터·`/register`·`/token` 이 500 이 아니다 ④ `TRUST_PROXY_HOPS=1` 에서 손님 IP 로 셈 ⑤ MCP SDK 클라이언트 연결·만료 뒤 조용한 갱신(Inspector 화면은 npx 실행이 권한 거부 — 미확인). 갱신 시점: 남은 수명이 기준(120~890초 사이) 미만이면 요청 직전에 미리 | 노트 `docs/learning/oauth/01-walking-skeleton.md` · 스크립트 `scripts/mcp-oauth/{pkce-by-hand.sh,sdk-client.mjs}`. 서버가 등록을 잃으면 Claude Code 는 스스로 재등록하지 않고 `/mcp` 재인증을 요구 → 저장은 DB(D8). 결정(2026-12-01): 등록 = DCR + CIMD 허용 목록(D6) · 스파이크는 머지하지 않고 참고 브랜치로만 커밋(2단계에서 검증된 조각 — 붙이는 위치·401 형식·CIMD 확장 — 을 다시 쓴다). 스크립트는 스파이크 브랜치에만 있다 |
 | 2 저장소·토큰 | | | |
 | 3 동의 화면·API | | | |
 | 4 MCP 전환·보안 경계 | | | |
