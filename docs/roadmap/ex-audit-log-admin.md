@@ -69,7 +69,7 @@ Step A~E 전부 구현·검증 완료. 계획대로 진행했고, 착수 중 **�
 
 전역 prefix가 `v1`([main.ts:85-86](../../backend/src/main.ts#L85))인데, 일부 컨트롤러가 `@Controller('v1/...')` 로 **prefix를 한 번 더** 달았다. NestJS는 둘을 이어붙이므로 실제 경로가 **`/v1/v1/...`** 가 된다. 정산에서 이미 한 번 겪고 Step 0(commit `84a83f4`)에 고친 그 버그와 **동일 패밀리**다.
 
-> 로컬 기준 axios `baseURL = http://localhost:4000/v1`([.env](../../frontend/.env), [axios-http-client.ts:5](../../frontend/src/lib/axios/axios-http-client.ts#L5)).
+> 로컬 기준 axios `baseURL = http://localhost:4000/v1`([.env.example](../../frontend/.env.example), [axios-http-client.ts:5](../../frontend/src/lib/axios/axios-http-client.ts#L5)).
 > 운영은 `baseURL=/api` → [next.config.js rewrites](../../frontend/next.config.js#L181)가 `/api/* → {EC2}/v1/*`로 프록시.
 > 어느 쪽이든 `@Controller('v1/wishlist')`를 부르려면 프론트가 `/v1/wishlist`를 또 붙여야 해서 `/v1/v1/...`로 맞아떨어지는, **양쪽이 같이 틀려서 우연히 동작하던** 상태다.
 

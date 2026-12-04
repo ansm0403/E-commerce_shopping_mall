@@ -2,7 +2,7 @@
 
 > 매 세션 주입되는 지속 컨텍스트 — **규칙·위치·함정만** 적는다. 경과·수치·커밋/PR·날짜 서사는 여기 쓰지 않는다
 > (완료 기록 → `docs/roadmap/` 해당 문서, 운영 앱 → `docs/learning/ops-companion/`).
-> 영역별 규칙은 하위 `CLAUDE.md`(`backend/` · `frontend/` · `ops-companion/` · `docs/etc/data-flow/`) — 그 폴더 파일을 **Read/Edit/Write 도구로** 다룰 때만 자동 로드된다.
+> 영역별 규칙은 하위 `CLAUDE.md`(`backend/` · `frontend/` · `ops-companion/` · `docs/etc/data-flow/`(gitignore — 로컬 전용)) — 그 폴더 파일을 **Read/Edit/Write 도구로** 다룰 때만 자동 로드된다.
 > 그래서 **소스 파일 내용은 Bash `cat`/`head`/`sed` 가 아니라 Read 도구로 읽는다**(Bash 로 읽으면 하위 규칙이 붙지 않는다). 검색(Grep/Glob)은 그대로 써도 된다.
 
 ## 1. 개요 / 스택
@@ -44,7 +44,8 @@ App Router 라우트 그룹 `(auth)` · `(main)`(상점·구매·`/my/*`) · `(s
 원래 우선순위(셀러 → 관리자 → nginx)는 완료. 다음 후보는 `docs/roadmap/README.md` 맨 끝 "이력서 뒤 후보" 표. 새 기능은 **시연 가능한 범위까지만** 문서에 적는다.
 
 ## 7. 문서 작성 규칙
-기능별 데이터 흐름 문서(`docs/etc/data-flow/NN-기능명/`)를 작성할 때는 **먼저 `docs/etc/data-flow/DOC_GUIDE.md` 를 읽고** 그 규칙·템플릿을 따른다. (매 세션 로드를 피하려고 `@` import 하지 않는다 — 해당 폴더의 `CLAUDE.md` 가 필요할 때만 불러온다.)
+저장소 문서의 목차·상태 지도는 `docs/README.md`(GitHub 연결로 분석하는 사람·AI 의 진입점) — roadmap·learning 문서를 더하거나 상태가 바뀌면 그 표도 고친다. `docs/etc/` 는 gitignore 라 저장소 문서에서 링크하지 않는다.
+기능별 데이터 흐름 문서(`docs/etc/data-flow/NN-기능명/`, 로컬 전용·재검증 대상)를 작성할 때는 **먼저 `docs/etc/data-flow/DOC_GUIDE.md` 를 읽고** 그 규칙·템플릿을 따른다. (매 세션 로드를 피하려고 `@` import 하지 않는다 — 해당 폴더의 `CLAUDE.md` 가 필요할 때만 불러온다.)
 
 ## 8. 기능별 진입점 (이름만으론 못 찾는 곳)
 - 웹 인증: `service/auth.ts` 의 `/auth/login` → baseURL `/api` → `app/api/auth/{login,refresh,logout}/route.ts`(Next BFF — refresh 쿠키를 Vercel 도메인으로 재발급). 나머지 `/api/*`(demo-login·me 포함)는 `next.config.js` rewrites 로 직행. 로그인/회원가입 훅은 레거시 `frontend/src/hook/`(단수).

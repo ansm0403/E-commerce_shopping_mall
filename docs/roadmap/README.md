@@ -39,6 +39,17 @@
 
 - [ex-review-frontend.md](./ex-review-frontend.md) — **구매자 리뷰 기능 프론트 구현 + 지원 백엔드 보강.** 백엔드 `ReviewService`는 완성됐으나 프론트 리뷰 로직·UI가 전무(상품 상세는 평점분포 하드코딩·목록 정적 플레이스홀더, `my/reviews`는 stub)인 상태를 실기능으로 채운다. 핵심: **(1) 평점 분포 집계 엔드포인트 신설**, **(2) 목 리뷰 시드(전 상품 커버리지, 합성 orderId) + 시드 주문 `999999`→실제 productId 교체(쓰기 흐름 시연)**, **(3) 프론트 3면**(상품상세 리뷰 탭·주문상세 작성 진입·`my/reviews`). v1은 텍스트+별점만(이미지 후속). [ex-ai-assistant.md](./ex-ai-assistant.md) Phase 5c(AI 요약)와 연계. 같은 `ex-` 프리픽스.
 
+## 계획 외 삽입 — 2026-09-29 이후
+
+> 각 문서의 상태·갱신 날짜를 모은 전체 지도는 [../README.md](../README.md)(문서 안내).
+
+- [ex-payment-concurrency.md](./ex-payment-concurrency.md) — verify(브라우저) ∥ PortOne 웹훅 경합을 코드로 재현하고 운영에서 측정.
+- [ex-a11y-bundle.md](./ex-a11y-bundle.md) — Dynamic import 전후 번들 비교 + 접근성 수정·재측정(원본 `a11y/*.json`).
+- [06-ui-design-refresh.md](./06-ui-design-refresh.md) · [06-ui-design-refresh-2.md](./06-ui-design-refresh-2.md) — 구매자 UI 디자인 개편 1차·2차.
+- [ex-security-api-boundary.md](./ex-security-api-boundary.md) · [ex-security-api-surface.md](./ex-security-api-surface.md) — 화면 밖 API 경계 재점검(변조 경로 재현 → 실패 테스트 → 수정)과 점검 분모.
+- [ex-frontend-e2e.md](./ex-frontend-e2e.md) — Playwright 결제 동선 브라우저 E2E 8건 + CI job(PR #85 머지).
+- [ex-mcp-practice.md](./ex-mcp-practice.md) → [ex-mcp-oauth.md](./ex-mcp-oauth.md) — 어시스턴트 도구 6개를 MCP 서버로 노출하고, 인증을 OAuth 2.1 로 전환.
+
 ## 우선순위 / 단계
 
 | Phase | 문서 | 목표 | 비중 |

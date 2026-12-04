@@ -4,7 +4,7 @@
 > 이 문서는 *회고*가 아니라 **착수 전 계획 + 처음 배우는 분야의 학습 노트**다.
 > §0~6은 지금 작성(계획·학습), §7~8은 진행하며 채운다(파일 매핑·트러블슈팅).
 >
-> 관련 문서: [PROJECT_DOSSIER.md](../etc/PROJECT_DOSSIER.md) §3-17(AI 활용 — 현재 공백),
+> 관련 문서: `PROJECT_DOSSIER.md`(포트폴리오 원고 — 저장소 미포함) §3-17(AI 활용 — 현재 공백),
 > [ex-sentry-slack.md](./ex-sentry-slack.md), [ex-audit-log-admin.md](./ex-audit-log-admin.md)
 
 <br>
@@ -795,7 +795,7 @@ judge는 케이스당 1콜(도구 루프 없음) — 누계 96콜(본채점·정
 
 ## 9. 기존 문서 동기화 (MVP 완료 후 — 2026-06-15 반영)
 
-- [x] [PROJECT_DOSSIER.md](../etc/PROJECT_DOSSIER.md) **§3-17 AI 활용** — ❌→⭕, 별점 ★★☆☆☆→★★★★☆, 실제 구현 근거 기재. 자기소개 후킹 카드에 3-17 추가.
+- [x] `PROJECT_DOSSIER.md`(저장소 미포함) **§3-17 AI 활용** — ❌→⭕, 별점 ★★☆☆☆→★★★★☆, 실제 구현 근거 기재. 자기소개 후킹 카드에 3-17 추가.
 - [x] [CLAUDE.md](../../CLAUDE.md) **§5 구현 상태** — "관리자 AI 어시스턴트(MVP 완료)" 추가. **§3 모듈/인프라**에 `intrastructure/ai`·`admin/assistant` 추가.
 - [x] [roadmap/README.md](./README.md) — "계획 외 삽입 — AI 통합" 섹션에 본 문서 등재.
-- [ ] (다음 컨텍스트) `docs/etc/data-flow/`에 "AI 어시스턴트" 데이터 흐름 문서 작성([DOC_GUIDE](../etc/data-flow/DOC_GUIDE.md) 준수). — Phase 2.5/4 이후로 미룸.
+- [ ] (다음 컨텍스트) `docs/etc/data-flow/`에 "AI 어시스턴트" 데이터 흐름 문서 작성(`DOC_GUIDE.md` 준수 — 이 폴더는 저장소 미포함). — Phase 2.5/4 이후로 미룸. (2026-12-05: data-flow 문서는 작성 시점이 오래돼 재검증 대상이다.)

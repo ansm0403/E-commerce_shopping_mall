@@ -559,7 +559,7 @@ API가 토큰 사용량을 주지 않으면 null과 ‘미제공’으로 기록
 ## 12. 참고
 
 - [기존 AI 구현 로드맵](./ex-ai-assistant.md)
-- [현재 관리자 AI 데이터 흐름](../etc/data-flow/06-ai-assistant/06-ai-assistant.md)
+- [관리자 AI 어시스턴트 학습 노트](../learning/ai-assistant/README.md) (원래 링크였던 데이터 흐름 문서 `docs/etc/data-flow/06-ai-assistant/` 는 저장소 미포함·재검증 대상)
 - [Gemini 임베딩: 입력 형식, 차원, 개별 문서와 집계 입력](https://ai.google.dev/gemini-api/docs/embeddings?hl=en)
 - [pgvector: 거리 검색, 조건 필터, 인덱스](https://github.com/pgvector/pgvector)
 - [PostgreSQL: 작업 큐의 행 잠금과 SKIP LOCKED](https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE)

@@ -76,3 +76,6 @@ certbot/
 frontend-e2e/.state
 frontend-e2e/test-results
 frontend-e2e/playwright-report
+
+# VS Code Counter 확장 산출물(줄 수 집계) — 커밋 금지
+.VSCodeCounter/

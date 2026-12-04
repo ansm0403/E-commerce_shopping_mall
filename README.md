@@ -25,6 +25,8 @@
 | 33,648 | 17,508 | 4,395 | 865 |
 
 > 옛 README(2026-06-14 판 — 스택을 고른 이유, EC2 인스턴스 선정 과정, 초기 설계 결정 서술)는 [docs/history/README-2026-06-14.md](docs/history/README-2026-06-14.md) 에 그대로 보관했습니다.
+>
+> **저장소를 분석하려면 [docs/README.md](docs/README.md) 부터** — 이 README 이후의 트랙까지 포함한 문서 지도, 현행/옛 문서 구분, 질문별 읽는 순서.
 
 ---
 
@@ -335,8 +337,11 @@ PORTONE_API_SECRET=                       # 결제 검증. 없으면 결제 단�
 
 ## 7. 문서 지도
 
+> 전체 지도(아래 표 이후 트랙 포함)는 [docs/README.md](docs/README.md).
+
 | 문서 | 내용 |
 |---|---|
+| [docs/README.md](docs/README.md) | **문서 안내** — 전체 문서 지도·상태, 질문별 읽는 순서, 저장소에 없는 것 |
 | [CLAUDE.md](CLAUDE.md) | 컨벤션과 현재 구현 상태의 "지속 컨텍스트"(가장 자주 갱신) |
 | [docs/roadmap/README.md](docs/roadmap/README.md) | 로드맵 목차 — 셀러·관리자 코어 Step 0~7, 계획 외 트랙(`ex-`) |
 | [01-seller-core](docs/roadmap/01-seller-core.md) · [02-admin-core](docs/roadmap/02-admin-core.md) · [02-2-buyer-mypage](docs/roadmap/02-2-buyer-mypage.md) | 셀러/관리자/구매자 화면을 기존 백엔드에 연결한 기록 |
@@ -346,6 +351,8 @@ PORTONE_API_SECRET=                       # 결제 검증. 없으면 결제 단�
 | [ex-ai-assistant](docs/roadmap/ex-ai-assistant.md) · [ex-audit-log-admin](docs/roadmap/ex-audit-log-admin.md) · [ex-review-frontend](docs/roadmap/ex-review-frontend.md) | AI 어시스턴트(Phase 0~7 + eval), 감사 로그 뷰어, 리뷰 프론트 |
 | [ex-ai-vector-search](docs/roadmap/ex-ai-vector-search.md) · [3단계 기록](docs/roadmap/ex-ai-vector-search-phase3.md) | 리뷰 색인·의미 검색·현재 원본 재확인·채팅 도구 연결과 합성 자료 평가. 검색 공개는 초기 색인·최종 답변 사람 검토 후 |
 | [ops-companion-design](docs/roadmap/ops-companion-design.md) · [학습 노트 9편](docs/learning/ops-companion/README.md) · [scripts/probe](scripts/probe/README.md) | 운영 앱 — 설계·결정(§9 Phase 표) / 코드 해설 / 프로브 |
+| [05-buyer-flow-complete](docs/roadmap/05-buyer-flow-complete.md) · [01-2 셀러 콘솔](docs/roadmap/01-2-seller-dashboard-inquiry.md) · [ex-a11y-bundle](docs/roadmap/ex-a11y-bundle.md) · [ex-frontend-e2e](docs/roadmap/ex-frontend-e2e.md) | 구매자 흐름 완결, 셀러 콘솔·대시보드, 번들·접근성 측정, Playwright 브라우저 E2E |
+| [ex-security-api-boundary](docs/roadmap/ex-security-api-boundary.md) · [ex-mcp-practice](docs/roadmap/ex-mcp-practice.md) · [ex-mcp-oauth](docs/roadmap/ex-mcp-oauth.md) · [OAuth 학습 노트](docs/learning/oauth/README.md) | 화면 밖 API 경계 재점검, 어시스턴트 도구의 MCP 서버화, MCP OAuth 2.1 |
 | [docs/history/README-2026-06-14.md](docs/history/README-2026-06-14.md) | 옛 README — 스택 선택 이유, EC2 선정, 초기 설계 결정 서술 |
 
 ---
